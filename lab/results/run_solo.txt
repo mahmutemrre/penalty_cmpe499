@@ -1,0 +1,46 @@
+=== v3
+v3                       2.265  +1.252   1.25
+v2                       2.180  +1.120   1.79
+soft_fictitious          1.832  +0.605   3.25
+nash                     1.558  +0.245   5.75
+v3 vs:
+  nash                    1.350  -0.009
+  soft_fictitious         1.792  +0.517
+  v2                      1.983  +0.717
+=== best
+best                     2.333  +1.331   1.04
+v2                       2.167  +1.125   2.00
+soft_fictitious          1.782  +0.549   3.46
+nash                     1.496  +0.211   6.37
+best vs:
+  nash                    1.258  -0.108
+  soft_fictitious         1.925  +0.625
+  v2                      1.775  +0.467
+=== best_temp008
+best_temp008             2.304  +1.302   1.38
+v2                       2.243  +1.194   1.62
+soft_fictitious          1.794  +0.575   3.33
+nash                     1.474  +0.169   7.04
+best_temp008 vs:
+  nash                    1.300  -0.058
+  soft_fictitious         1.625  +0.275
+  v2                      1.642  +0.408
+=== best_floor03
+best_floor03             2.281  +1.263   1.29
+v2                       2.205  +1.188   1.71
+soft_fictitious          1.697  +0.490   3.88
+nash                     1.512  +0.210   6.58
+best_floor03 vs:
+  nash                    1.083  -0.225
+  soft_fictitious         1.650  +0.342
+  v2                      1.733  +0.408
+=== best_decay85
+best_decay85             2.249  +1.250   1.38
+v2                       2.204  +1.185   1.62
+soft_fictitious          1.783  +0.564   3.62
+nash                     1.496  +0.163   6.75
+best_decay85 vs:
+  nash                    1.075  -0.200
+  soft_fictitious         1.533  +0.167
+  v2                      1.458  +0.092
+FINISHED

@@ -1,0 +1,41 @@
+cabal-version:      2.4
+name:               penalty-kit
+version:            1.0.0
+synopsis:           CMPE499 Penalty Shootout League - student starter kit
+build-type:         Simple
+
+common shared
+    default-language: Haskell2010
+    build-depends:    base >=4.14 && <5, containers
+    ghc-options:      -Wall -O1
+
+library
+    import:           shared
+    hs-source-dirs:   src, .
+    exposed-modules:  Penalty.Types
+                      Penalty.Random
+                      Penalty.Physics
+                      Penalty.Match
+                      Penalty.Bots
+                      Strategy
+    -- Same restriction as the league server: pure, Safe Haskell only.
+    default-extensions: Safe
+
+executable play
+    import:           shared
+    main-is:          Play.hs
+    hs-source-dirs:   app
+    build-depends:    penalty-kit
+
+executable league
+    import:           shared
+    main-is:          League.hs
+    hs-source-dirs:   app
+    build-depends:    penalty-kit
+
+executable bot
+    import:           shared
+    main-is:          BotMain.hs
+    hs-source-dirs:   app
+    build-depends:    penalty-kit
+    ghc-options:      -with-rtsopts=-M512m

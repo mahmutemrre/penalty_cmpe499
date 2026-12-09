@@ -1,0 +1,19 @@
+cabal-version:      2.4
+name:               penalty-lab
+version:            0.1.0
+build-type:         Simple
+
+executable arena
+    main-is:          Arena.hs
+    hs-source-dirs:   ., gen
+    other-modules:    Opponents, Variants, StrategyLab, StrategyV2, StrategyV3
+    build-depends:    base, containers, penalty-kit
+    default-language: Haskell2010
+    ghc-options:      -O2 -rtsopts
+
+executable timing
+    main-is:          Timing.hs
+    hs-source-dirs:   .
+    build-depends:    base, penalty-kit
+    default-language: Haskell2010
+    ghc-options:      -O1

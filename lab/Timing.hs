@@ -1,4 +1,4 @@
--- | Worst-case decision time with very long histories.
+-- How long one decision takes with very long fake histories
 module Main (main) where
 
 import Control.Exception (evaluate)

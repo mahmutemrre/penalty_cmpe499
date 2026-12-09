@@ -1,37 +1,13 @@
--- | Penalty Shootout League strategy.
---
--- All zones use the SHOOTER's view of the goal:
---     LU CU RU
---     LM CM RM
---     LD CD RD
---
--- The strategy has three layers.
---
---   1. A payoff model. The public physics is re-implemented and the exact
---      goal probability P(goal | shot, keeper zone) is integrated for all
---      18 x 9 pairs. Because the save formula factorises into an x part
---      and a y part, each entry needs only one-dimensional integrals.
---
---   2. A safe baseline: the minimax (Nash) mixed strategies of the
---      zero-sum kick game. Nobody can push our expected result below the
---      game value (about 0.782 goals per kick) while we play them.
---
---   3. Opponent modelling. Several simple "experts" each predict what the
---      current opponent will do next (play a fixed mix, repeat itself,
---      copy our last shot, best-respond to our frequencies, ...). Each
---      expert is scored on everything the opponent did earlier in this
---      league run, against every team. Their predictions are averaged with
---      Bayesian weights, and we lean toward the best reply to that
---      prediction, mixed with the Nash strategy so we stay hard to read.
+-- Penalty league strategy, zones are always from the shooter's view:
+--   LU CU RU
+--   LM CM RM
+--   LD CD RD
 module Strategy (shoot, keep) where
 
 import Data.List (foldl')
+import Data.Maybe (isJust)
 import Penalty.Random
 import Penalty.Types
-
-------------------------------------------------------------------------
--- Entry points
-------------------------------------------------------------------------
 
 shoot :: State -> Gen -> Shot
 shoot = shootWith defaultParams
@@ -39,15 +15,19 @@ shoot = shootWith defaultParams
 keep :: State -> Gen -> Zone
 keep = keepWith defaultParams
 
--- | Tunable knobs, kept in one record so experiments can vary them.
 data Params = Params
-  { pSmoothing   :: Double  -- ^ weight of the uniform mix in every expert
-  , pDecay       :: Double  -- ^ per-observation memory factor of the scores
-  , pWindow      :: Int     -- ^ how many past observations are scored
-  , pTempShoot   :: Double  -- ^ softmax temperature for shot choice
-  , pTempKeep    :: Double  -- ^ softmax temperature for keeper choice
-  , pNashFloor   :: Double  -- ^ minimum Nash share in the final mix
-  , pNashHalf    :: Double  -- ^ evidence at which Nash share is halved
+  { pSmoothing   :: Double  -- Uniform mixed into each expert
+  , pDecay       :: Double  -- Older observations count less
+  , pWindow      :: Int     -- Past observations to score
+  , pTempShoot   :: Double  -- Softmax temperature when shooting
+  , pTempKeep    :: Double  -- Softmax temperature when keeping
+  , pNashFloor   :: Double  -- Minimum nash share
+  , pNashHalf    :: Double  -- Nash share is halved at this much evidence
+  , pCheckSteps  :: Int     -- Past decisions the check looks at
+  , pCheckDecay  :: Double  -- Decay inside the check
+  , pCheckVsUs   :: Double  -- Extra weight for decisions made against us
+  , pCheckRate   :: Double  -- How fast the check reacts
+  , pCheckBias   :: Double  -- Default lean towards exploiting
   }
 
 defaultParams :: Params
@@ -59,11 +39,18 @@ defaultParams = Params
   , pTempKeep = 0.003
   , pNashFloor = 0.0
   , pNashHalf = 0.5
+  , pCheckSteps = 60
+  , pCheckDecay = 0.95
+  , pCheckVsUs = 3
+  , pCheckRate = 4
+  , pCheckBias = 1.5
   }
 
-------------------------------------------------------------------------
--- 1. Physics and the payoff table
-------------------------------------------------------------------------
+
+{-
+    Physics Part
+-}
+
 
 data Physics = Physics
   { spreadX, spreadY, driftY        :: Double
@@ -76,462 +63,508 @@ physicsOf Placed = Physics 0.42 0.29 0.00 0.82 1.30 0.95 1.50 2.20
 physicsOf Power  = Physics 0.75 0.45 0.10 0.68 0.95 0.90 1.30 2.00
 
 aimPoint :: Zone -> (Double, Double)
-aimPoint z = (colX (column z), rowY (row z))
+aimPoint zone = (xOfColumn (column zone), yOfRow (row zone))
   where
-    colX L = -2.85
-    colX C = 0
-    colX R = 2.85
-    rowY D = 0.30
-    rowY M = 1.22
-    rowY U = 2.05
+    xOfColumn L = -2.85
+    xOfColumn C = 0
+    xOfColumn R = 2.85
+    yOfRow D = 0.30
+    yOfRow M = 1.22
+    yOfRow U = 2.05
 
 halfWidth, crossbar, ballRadius :: Double
 halfWidth = 3.66
 crossbar = 2.44
 ballRadius = 0.11
 
--- | High balls are harder to save (smoothstep relief above 1.15 m).
+-- High balls are harder to save
 heightRelief :: Double -> Double
-heightRelief y = 1 - 0.32 * u * u * (3 - 2 * u)
-  where u = max 0 (min 1 ((y - 1.15) / (crossbar - 1.15)))
+heightRelief height = 1 - 0.32 * scaled * scaled * (3 - 2 * scaled)
+  where scaled = max 0 (min 1 ((height - 1.15) / (crossbar - 1.15)))
 
--- | Midpoint grid for a standard normal variable on [-6, 6].
+-- Points and weights of a standard normal, used for the integrals
 normalGrid :: [(Double, Double)]
-normalGrid = [(z, w / total) | (z, w) <- raw]
+normalGrid = [(point, weight / totalWeight) | (point, weight) <- rawPoints]
   where
-    n = 1200 :: Int
-    h = 12 / fromIntegral n
-    raw = [ (z, exp (-(z * z) / 2))
-          | i <- [0 .. n - 1], let z = -6 + h * (fromIntegral i + 0.5) ]
-    total = sum (map snd raw)
+    gridSize = 1200 :: Int
+    stepSize = 12 / fromIntegral gridSize
+    rawPoints = [ (point, exp (-(point * point) / 2))
+                | index <- [0 .. gridSize - 1]
+                , let point = -6 + stepSize * (fromIntegral index + 0.5) ]
+    totalWeight = sum (map snd rawPoints)
 
--- | E[f(Z)] for Z ~ N(0,1).
+-- Average of f(Z) for a standard normal Z
 expectNormal :: (Double -> Double) -> Double
-expectNormal f = foldl' (\acc (z, w) -> acc + w * f z) 0 normalGrid
+expectNormal function =
+  foldl' (\runningSum (point, weight) -> runningSum + weight * function point) 0 normalGrid
 
 indicator :: Bool -> Double
-indicator b = if b then 1 else 0
+indicator condition = if condition then 1 else 0
 
--- | Exact (up to quadrature) probability that a shot beats a keeper zone.
--- The save probability is cap * gx(x) * gy(y) * H(y), so the expectation
--- of on-target * (1 - save) splits into products of 1-D integrals.
+-- Chance that a shot scores against a keeper zone
+-- Save chance = cap * (x part) * (y part) and x, y are independent,
+-- so we only need 1D integrals instead of a 2D one
 goalProbability :: Shot -> Zone -> Double
-goalProbability (Shot aim t) keeperZone =
-  pOnX * pOnY - cap * saveX * saveY
+goalProbability (Shot aimZone shotType) keeperZone =
+  onTargetX * onTargetY - saveCap * saveTermX * saveTermY
   where
-    p = physicsOf t
-    (ax, ay) = aimPoint aim
-    (kx, ky) = aimPoint keeperZone
-    ballX z = ax + spreadX p * z
-    ballY z = max ballRadius (ay + driftY p + spreadY p * z)
-    inX x = abs x < halfWidth
-    inY y = y < crossbar
-    gauss d r = exp (negate ((d / r) * (d / r)))
-    (cap, gx, gy)
+    physics = physicsOf shotType
+    (aimX, aimY) = aimPoint aimZone
+    (keeperX, keeperY) = aimPoint keeperZone
+    ballXFor noise = aimX + spreadX physics * noise
+    ballYFor noise = max ballRadius (aimY + driftY physics + spreadY physics * noise)
+    insidePosts ballX = abs ballX < halfWidth
+    underBar ballY = ballY < crossbar
+    reachFactor distance reach = exp (negate ((distance / reach) * (distance / reach)))
+    -- CM = keeper stays (ellipse), any other zone = dive (circle)
+    (saveCap, saveFactorX, saveFactorY)
       | keeperZone == CM =
-          (stayCap p, \x -> gauss (x - kx) (stayReachX p), \y -> gauss (y - ky) (stayReachY p))
+          ( stayCap physics
+          , \ballX -> reachFactor (ballX - keeperX) (stayReachX physics)
+          , \ballY -> reachFactor (ballY - keeperY) (stayReachY physics) )
       | otherwise =
-          (diveCap p, \x -> gauss (x - kx) (diveReach p), \y -> gauss (y - ky) (diveReach p))
-    pOnX = expectNormal (indicator . inX . ballX)
-    pOnY = expectNormal (indicator . inY . ballY)
-    saveX = expectNormal (\z -> let x = ballX z in indicator (inX x) * gx x)
-    saveY = expectNormal (\z -> let y = ballY z in indicator (inY y) * gy y * heightRelief y)
+          ( diveCap physics
+          , \ballX -> reachFactor (ballX - keeperX) (diveReach physics)
+          , \ballY -> reachFactor (ballY - keeperY) (diveReach physics) )
+    onTargetX = expectNormal (indicator . insidePosts . ballXFor)
+    onTargetY = expectNormal (indicator . underBar . ballYFor)
+    saveTermX = expectNormal (\noise -> let ballX = ballXFor noise
+                                        in indicator (insidePosts ballX) * saveFactorX ballX)
+    saveTermY = expectNormal (\noise -> let ballY = ballYFor noise
+                                        in indicator (underBar ballY) * saveFactorY ballY * heightRelief ballY)
 
--- | Rows follow 'allShots', columns follow 'allZones'.
+-- Rows = allShots, columns = allZones
 payoffTable :: [[Double]]
-payoffTable = [[goalProbability s k | k <- allZones] | s <- allShots]
+payoffTable = [[goalProbability shot keeperZone | keeperZone <- allZones] | shot <- allShots]
 
 shotIndex :: Shot -> Int
-shotIndex (Shot z t) = fromEnum t * zoneCount + fromEnum z
+shotIndex (Shot zone shotType) = fromEnum shotType * zoneCount + fromEnum zone
 
 zoneCount, shotCount :: Int
 zoneCount = length allZones
 shotCount = length allShots
 
--- | Expected goals of every shot against a keeper distribution.
+-- Expected goals of each shot against a keeper distribution
 shotValues :: Dist -> [Double]
 shotValues keeperDist = [dot shotRow keeperDist | shotRow <- payoffTable]
 
--- | Expected goals conceded for every keeper zone against a shot distribution.
+-- Expected goals conceded in each zone against a shot distribution
 keeperLosses :: Dist -> [Double]
 keeperLosses shotDist =
   foldl' (zipWith (+)) (replicate zoneCount 0)
-         [map (* ps) shotRow | (ps, shotRow) <- zip shotDist payoffTable]
+         [map (* shotProb) shotRow | (shotProb, shotRow) <- zip shotDist payoffTable]
 
-------------------------------------------------------------------------
--- 2. Distributions and the Nash baseline
-------------------------------------------------------------------------
 
--- | A probability vector over 'allZones' (9) or 'allShots' (18).
+{-
+    Distributions And Nash Part
+-}
+
+
+-- Probabilities over the 9 zones or the 18 shots
 type Dist = [Double]
 
 dot :: [Double] -> [Double] -> Double
 dot xs ys = sum (zipWith (*) xs ys)
 
 normalise :: Dist -> Dist
-normalise xs
-  | total > 0 = map (/ total) xs
-  | otherwise = uniformDist (length xs)
-  where total = sum xs
+normalise values
+  | total > 0 = map (/ total) values
+  | otherwise = uniformDist (length values)
+  where total = sum values
 
 uniformDist :: Int -> Dist
-uniformDist n = replicate n (1 / fromIntegral n)
+uniformDist size = replicate size (1 / fromIntegral size)
 
 oneHot :: Int -> Int -> Dist
-oneHot n i = [if j == i then 1 else 0 | j <- [0 .. n - 1]]
+oneHot size hotIndex = [if position == hotIndex then 1 else 0 | position <- [0 .. size - 1]]
 
--- | mixDist a p q = a * p + (1 - a) * q
+-- weight * first + (1 - weight) * second
 mixDist :: Double -> Dist -> Dist -> Dist
-mixDist a = zipWith (\x y -> a * x + (1 - a) * y)
+mixDist weight = zipWith (\fromFirst fromSecond -> weight * fromFirst + (1 - weight) * fromSecond)
 
--- | Uniform over the positions holding the maximum (ties shared).
+-- Ties share the weight
 argmaxDist :: [Double] -> Dist
-argmaxDist xs = normalise [if x >= best - 1e-9 then 1 else 0 | x <- xs]
-  where best = maximum xs
+argmaxDist scores = normalise [if score >= bestScore - 1e-9 then 1 else 0 | score <- scores]
+  where bestScore = maximum scores
 
 softmax :: Double -> [Double] -> Dist
-softmax temp xs = normalise [exp ((x - best) / temp) | x <- xs]
-  where best = maximum xs
+softmax temperature scores = normalise [exp ((score - bestScore) / temperature) | score <- scores]
+  where bestScore = maximum scores
 
--- | Minimax mixes of the kick game, solved offline by linear programming
--- on 'payoffTable' (game value 0.7822 goals per kick).
+-- Nash mixes solved offline from payoffTable, game value about 0.7867
 nashShooter :: Dist
-nashShooter = normalise [weightOf s | s <- allShots]
+nashShooter = normalise [weightOf shot | shot <- allShots]
   where
-    weightOf (Shot LD Placed) = 0.1947
-    weightOf (Shot LU Placed) = 0.1893
-    weightOf (Shot RD Placed) = 0.1947
-    weightOf (Shot RU Placed) = 0.1893
-    weightOf (Shot CD Power)  = 0.2319
+    weightOf (Shot LD Placed) = 0.1937
+    weightOf (Shot LU Placed) = 0.1897
+    weightOf (Shot RD Placed) = 0.1937
+    weightOf (Shot RU Placed) = 0.1897
+    weightOf (Shot CD Power)  = 0.2333
     weightOf _                = 0
 
 nashKeeper :: Dist
 nashKeeper = normalise (map weightOf allZones)
   where
-    weightOf LD = 0.0852
-    weightOf LM = 0.2331
-    weightOf CM = 0.3634
-    weightOf RD = 0.0852
-    weightOf RM = 0.2331
+    weightOf LD = 0.1035
+    weightOf LM = 0.2187
+    weightOf CM = 0.3557
+    weightOf RD = 0.1035
+    weightOf RM = 0.2187
     weightOf _  = 0
 
+-- Placed + power, gives a distribution over zones
 zoneMarginal :: Dist -> Dist
-zoneMarginal shotDist = zipWith (+) placed power
-  where (placed, power) = splitAt zoneCount shotDist
+zoneMarginal shotDist = zipWith (+) placedPart powerPart
+  where (placedPart, powerPart) = splitAt zoneCount shotDist
 
 mirrorZone :: Zone -> Zone
-mirrorZone z = zoneAt (flipCol (column z)) (row z)
+mirrorZone zone = zoneAt (flipColumn (column zone)) (row zone)
   where
-    flipCol L = R
-    flipCol C = C
-    flipCol R = L
+    flipColumn L = R
+    flipColumn C = C
+    flipColumn R = L
 
 mirrorZoneDist :: Dist -> Dist
-mirrorZoneDist d = [d !! fromEnum (mirrorZone z) | z <- allZones]
+mirrorZoneDist zoneDist = [zoneDist !! fromEnum (mirrorZone zone) | zone <- allZones]
 
--- | Sample from a distribution over a list of options.
 sampleFrom :: [a] -> Dist -> Gen -> a
-sampleFrom options dist g = fst (weighted (zip options dist) g)
+sampleFrom options dist generator = fst (weighted (zip options dist) generator)
 
-------------------------------------------------------------------------
--- 3a. Reading the history
-------------------------------------------------------------------------
 
--- | Likelihood of an observed shot under each of the 18 possible shots.
--- When the aim is visible it is exact; when it is hidden we use the
--- scatter model to ask which aims could have produced the ball position.
+{-
+    Reading The History Part
+-}
+
+
+-- Which shot it was; if the aim is hidden we guess from the ball position
 shotEvidence :: KickRecord -> Maybe Dist
-shotEvidence r = case (kind r, aimed r, ballPos r) of
-  (Nothing, _, _)           -> Nothing
-  (Just t, Just z, _)       -> Just (oneHot shotCount (shotIndex (Shot z t)))
-  (Just t, Nothing, Just b) -> Just (normalise [ if st == t then aimDensity t z b else 0
-                                               | Shot z st <- allShots ])
-  _                         -> Nothing
+shotEvidence record = case (kind record, aimed record, ballPos record) of
+  (Nothing, _, _) -> Nothing
+  (Just shotType, Just zone, _) -> Just (oneHot shotCount (shotIndex (Shot zone shotType)))
+  (Just shotType, Nothing, Just ballPosition) ->
+    Just (normalise [ if candidateType == shotType then aimDensity shotType candidateZone ballPosition else 0
+                    | Shot candidateZone candidateType <- allShots ])
+  _ -> Nothing
 
--- | Density (up to a constant shared by all aims of one shot type) of the
--- ball arriving at (bx, by) when aiming at a zone.
+-- How likely the ball lands at (ballX, ballY) when aiming at the zone, not normalised
 aimDensity :: ShotType -> Zone -> (Double, Double) -> Double
-aimDensity t z (bx, by) = densX * densY
+aimDensity shotType zone (ballX, ballY) = densityX * densityY
   where
-    p = physicsOf t
-    (ax, ay) = aimPoint z
-    meanY = ay + driftY p
-    densX = exp (negate (sq ((bx - ax) / spreadX p)) / 2)
-    densY
-      | by <= ballRadius + 1e-6 = normalCdf ((ballRadius - meanY) / spreadY p)
-      | otherwise = exp (negate (sq ((by - meanY) / spreadY p)) / 2) / spreadY p
-    sq v = v * v
+    physics = physicsOf shotType
+    (aimX, aimY) = aimPoint zone
+    meanY = aimY + driftY physics
+    densityX = exp (negate (square ((ballX - aimX) / spreadX physics)) / 2)
+    -- Low balls are clamped to 0.11 so we need the cdf there
+    densityY
+      | ballY <= ballRadius + 1e-6 = normalCdf ((ballRadius - meanY) / spreadY physics)
+      | otherwise = exp (negate (square ((ballY - meanY) / spreadY physics)) / 2) / spreadY physics
+    square value = value * value
 
--- | Standard normal CDF (Abramowitz and Stegun 7.1.26).
+-- Abramowitz-Stegun approximation
 normalCdf :: Double -> Double
-normalCdf x = if x >= 0 then 1 - tailHalf else tailHalf
+normalCdf x = if x >= 0 then 1 - tailProb else tailProb
   where
-    z = abs x / sqrt 2
-    t = 1 / (1 + 0.3275911 * z)
-    poly = t * (0.254829592 + t * (-0.284496736 + t * (1.421413741
-             + t * (-1.453152027 + t * 1.061405429))))
-    tailHalf = 0.5 * poly * exp (-(z * z))
+    scaledX = abs x / sqrt 2
+    rationalTerm = 1 / (1 + 0.3275911 * scaledX)
+    polynomial = rationalTerm * (0.254829592 + rationalTerm * (-0.284496736 + rationalTerm * (1.421413741
+                   + rationalTerm * (-1.453152027 + rationalTerm * 1.061405429))))
+    tailProb = 0.5 * polynomial * exp (-(scaledX * scaledX))
 
--- | One earlier decision of a player: kick number, what was chosen (as a
--- distribution, exact or inferred) and how the kick ended.
 data Act = Act
   { actKick   :: Int
   , actDist   :: Dist
   , actResult :: Result
   }
 
--- | A keeper decision and what the keeper could have known when making it.
+-- What a keeper knew when it chose a zone
 data KeeperCtx = KeeperCtx
-  { kcKick         :: Int     -- ^ kick number in the match (1..5)
-  , kcShooterShots :: [Dist]  -- ^ this shooter's earlier shots at this keeper, newest first
-  , kcShooterAll   :: [Dist]  -- ^ the shooter's earlier shots against anyone (see 'leagueView')
-  , kcOwnDives     :: [Act]   -- ^ this keeper's earlier dives against anyone, newest first
+  { kcKick         :: Int
+  , kcShooterShots :: [Dist]  -- That shooter's shots at this keeper
+  , kcShooterAll   :: [Dist]  -- That shooter's shots against everyone
+  , kcOwnDives     :: [Act]
+  , kcVsUs         :: Bool
   }
 
--- | A shooter decision and what the shooter could have known.
+-- What a shooter knew when it chose a shot
 data ShooterCtx = ShooterCtx
-  { scKick        :: Int     -- ^ kick number in the match (1..5)
-  , scKeeperDives :: [Zone]  -- ^ this keeper's earlier dives against the shooter
-  , scKeeperAll   :: [Zone]  -- ^ the keeper's earlier dives against anyone (see 'leagueView')
-  , scOwnShots    :: [Act]   -- ^ the shooter's earlier shots against anyone
+  { scKick        :: Int
+  , scKeeperDives :: [Zone]  -- That keeper's dives against this shooter
+  , scKeeperAll   :: [Zone]  -- That keeper's dives against everyone
+  , scOwnShots    :: [Act]
+  , scVsUs        :: Bool
   }
 
-memory :: Int
-memory = 60
+historyLimit :: Int
+historyLimit = 60
 
 zoneHot :: Zone -> Dist
-zoneHot z = oneHot zoneCount (fromEnum z)
+zoneHot zone = oneHot zoneCount (fromEnum zone)
 
 diveAct :: KickRecord -> Maybe Act
-diveAct r = fmap (\d -> Act (atKick r) (zoneHot d) (result r)) (dive r)
+diveAct record = fmap (\divedZone -> Act (atKick record) (zoneHot divedZone) (result record)) (dive record)
 
 shotAct :: KickRecord -> Maybe Act
-shotAct r = fmap (\e -> Act (atKick r) e (result r)) (shotEvidence r)
+shotAct record = fmap (\evidence -> Act (atKick record) evidence (result record)) (shotEvidence record)
 
--- | Many bots study their opponent's whole league history, not only the
--- current pairing. For kicks the opponent played against US we can rebuild
--- exactly what our league history looked like at that moment. For kicks
--- against third teams we only see the pairing, which serves as a proxy.
--- @leagueView mine entry@ returns our history older than @entry@ when
--- @entry@ is one of our own kicks (matched by leg, kick and ball position).
+-- If the kick was against us, return our history from before that kick
 leagueView :: [HistoryEntry] -> HistoryEntry -> Maybe [HistoryEntry]
-leagueView mine entry = case dropWhile (not . sameKick) mine of
-  _ : older -> Just older
-  []        -> Nothing
+leagueView ourHistory entry = case dropWhile (not . sameKick) ourHistory of
+  _ : olderEntries -> Just olderEntries
+  []               -> Nothing
   where
-    r = observed entry
-    sameKick e = let o = observed e
-                  in atLeg o == atLeg r && atKick o == atKick r
-                     && ballPos o == ballPos r && fixtureRound e == fixtureRound entry
+    record = observed entry
+    sameKick candidate =
+      let candidateRecord = observed candidate
+       in atLeg candidateRecord == atLeg record && atKick candidateRecord == atKick record
+          && ballPos candidateRecord == ballPos record
+          && fixtureRound candidate == fixtureRound entry
 
--- | Replay a keeper's history (newest first) into decisions with contexts.
--- The result is newest first as well. @ourShots@ is our own league history,
--- used for the kicks this keeper faced from us.
+-- Walk the keeper's history from oldest to newest and save what it knew at each dive
+-- (result is newest first again)
 keeperEvents :: [HistoryEntry] -> [HistoryEntry] -> [(Dist, KeeperCtx)]
-keeperEvents ourShots newestFirst = events
+keeperEvents ourShots keeperHistory = events
   where
-    (_, _, events) = foldl' step ([], [], []) (reverse newestFirst)
-    step (byShooter, dives, acc) entry =
-      let r = observed entry
-          who = against entry
-          past = lookupOr [] who byShooter
-          leagueAll = maybe past (shotsIn . take memory) (leagueView ourShots entry)
-          ctx = KeeperCtx (atKick r) past leagueAll dives
-          acc' = maybe acc (\a -> (actDist a, ctx) : acc) (diveAct r)
-          byShooter' = case shotEvidence r of
-            Just e  -> insertAssoc who (take memory (e : past)) byShooter
-            Nothing -> byShooter
-          dives' = maybe dives (\a -> take memory (a : dives)) (diveAct r)
-       in (byShooter', dives', acc')
+    (_, _, events) = foldl' step ([], [], []) (reverse keeperHistory)
+    step (shotsByShooter, ownDives, collected) entry =
+      let record = observed entry
+          shooterId = against entry
+          shooterPast = lookupOr [] shooterId shotsByShooter
+          ourHistoryThen = leagueView ourShots entry
+          shooterLeagueShots = maybe shooterPast (shotsIn . take historyLimit) ourHistoryThen  -- Third teams: use the pairing instead
+          context = KeeperCtx (atKick record) shooterPast shooterLeagueShots ownDives (isJust ourHistoryThen)
+          collected' = maybe collected (\act -> (actDist act, context) : collected) (diveAct record)
+          shotsByShooter' = case shotEvidence record of
+            Just evidence -> insertAssoc shooterId (take historyLimit (evidence : shooterPast)) shotsByShooter
+            Nothing       -> shotsByShooter
+          ownDives' = maybe ownDives (\act -> take historyLimit (act : ownDives)) (diveAct record)
+       in (shotsByShooter', ownDives', collected')
 
--- | Replay a shooter's history (newest first) into decisions with contexts.
+-- Same as keeperEvents but for shots
 shooterEvents :: [HistoryEntry] -> [HistoryEntry] -> [(Dist, ShooterCtx)]
-shooterEvents ourFaced newestFirst = events
+shooterEvents ourFaced shooterHistory = events
   where
-    (_, _, events) = foldl' step ([], [], []) (reverse newestFirst)
-    step (byKeeper, shots, acc) entry =
-      let r = observed entry
-          who = against entry
-          past = lookupOr [] who byKeeper
-          leagueAll = maybe past (divesIn . take memory) (leagueView ourFaced entry)
-          ctx = ShooterCtx (atKick r) past leagueAll shots
-          acc' = maybe acc (\a -> (actDist a, ctx) : acc) (shotAct r)
-          byKeeper' = case dive r of
-            Just d  -> insertAssoc who (take memory (d : past)) byKeeper
-            Nothing -> byKeeper
-          shots' = maybe shots (\a -> take memory (a : shots)) (shotAct r)
-       in (byKeeper', shots', acc')
+    (_, _, events) = foldl' step ([], [], []) (reverse shooterHistory)
+    step (divesByKeeper, ownShots, collected) entry =
+      let record = observed entry
+          keeperId = against entry
+          keeperPast = lookupOr [] keeperId divesByKeeper
+          ourHistoryThen = leagueView ourFaced entry
+          keeperLeagueDives = maybe keeperPast (divesIn . take historyLimit) ourHistoryThen
+          context = ShooterCtx (atKick record) keeperPast keeperLeagueDives ownShots (isJust ourHistoryThen)
+          collected' = maybe collected (\act -> (actDist act, context) : collected) (shotAct record)
+          divesByKeeper' = case dive record of
+            Just divedZone -> insertAssoc keeperId (take historyLimit (divedZone : keeperPast)) divesByKeeper
+            Nothing        -> divesByKeeper
+          ownShots' = maybe ownShots (\act -> take historyLimit (act : ownShots)) (shotAct record)
+       in (divesByKeeper', ownShots', collected')
 
 shotsIn :: [HistoryEntry] -> [Dist]
-shotsIn es = [e | Just e <- map (shotEvidence . observed) es]
+shotsIn entries = [evidence | Just evidence <- map (shotEvidence . observed) entries]
 
 divesIn :: [HistoryEntry] -> [Zone]
-divesIn es = [d | Just d <- map (dive . observed) es]
+divesIn entries = [divedZone | Just divedZone <- map (dive . observed) entries]
 
 lookupOr :: Eq k => v -> k -> [(k, v)] -> v
-lookupOr def k = maybe def id . lookup k
+lookupOr defaultValue key = maybe defaultValue id . lookup key
 
 insertAssoc :: Eq k => k -> v -> [(k, v)] -> [(k, v)]
-insertAssoc k v kvs = (k, v) : filter ((/= k) . fst) kvs
+insertAssoc key value pairs = (key, value) : filter ((/= key) . fst) pairs
 
-------------------------------------------------------------------------
--- 3b. Experts
-------------------------------------------------------------------------
+
+{-
+    Experts Part
+-}
+
 
 data Expert ctx = Expert
   { expertPrior :: Double
   , expertGuess :: ctx -> Dist
   }
 
--- | Recency-weighted frequency with a small pseudo-count.
+-- Recent choices count more
 frequency :: Int -> Double -> [Dist] -> Dist
-frequency n pseudo xs = weightedSum n pseudo (zip (iterate (* 0.92) 1) xs)
+frequency size pseudoCount choices = weightedSum size pseudoCount (zip (iterate (* 0.92) 1) choices)
 
--- | normalise (pseudo + sum of weighted vectors)
 weightedSum :: Int -> Double -> [(Double, Dist)] -> Dist
-weightedSum n pseudo wxs =
-  normalise (foldl' (zipWith (+)) (replicate n pseudo) [map (* w) x | (w, x) <- wxs])
+weightedSum size pseudoCount weightedVectors =
+  normalise (foldl' (zipWith (+)) (replicate size pseudoCount)
+                    [map (* weight) vector | (weight, vector) <- weightedVectors])
 
--- | Experts that only look at a player's own habits. They are shared by
--- the keeper and the shooter models. @fallback@ is used without data.
+-- Experts that only look at the player's own past choices
 habitExperts :: Int -> Dist -> (ctx -> Int) -> (ctx -> [Act]) -> [Expert ctx]
-habitExperts n fallback kickOf actsOf =
-  [ Expert 2.0 (\c -> frequency n pseudo (map actDist (actsOf c)))
-  , Expert 0.7 (\c -> headOr fallback (map actDist (actsOf c)))
-  , Expert 0.7 (\c -> following (actsOf c) (\prev older -> dot (actDist prev) (actDist older)))
-  , Expert 0.5 (\c -> following (actsOf c) (\prev older -> sameResult prev older))
-  , Expert 0.7 (\c -> weightedSum n pseudo [ (1, actDist a) | a <- actsOf c
-                                             , actKick a == kickOf c ])
+habitExperts size fallback kickOf actsOf =
+  [ Expert 2.0 (\ctx -> frequency size pseudoCount (map actDist (actsOf ctx)))
+  , Expert 0.7 (\ctx -> headOr fallback (map actDist (actsOf ctx)))  -- Repeats last choice
+  , Expert 0.7 (\ctx -> following (actsOf ctx) (\lastAct olderAct -> dot (actDist lastAct) (actDist olderAct)))
+  , Expert 0.5 (\ctx -> following (actsOf ctx) sameResult)
+  , Expert 0.7 (\ctx -> weightedSum size pseudoCount [ (1, actDist act) | act <- actsOf ctx
+                                                     , actKick act == kickOf ctx ])  -- Same kick number
   ]
   where
-    pseudo = 0.3 / fromIntegral n
-    -- What did the player do right after situations like the latest one?
-    -- Pairs (older, newer) of consecutive decisions are weighted by how
-    -- similar the older one is to the most recent decision.
+    pseudoCount = 0.3 / fromIntegral size
+    -- What it usually did after a move similar to its last one
     following acts similarity = case acts of
-      prev : _ -> weightedSum n pseudo [ (similarity prev older, actDist newer)
-                                       | (older, newer) <- zip (drop 1 acts) acts ]
-      []       -> fallback
-    sameResult a b = if actResult a == actResult b then 1 else 0
+      lastAct : _ -> weightedSum size pseudoCount [ (similarity lastAct olderAct, actDist newerAct)
+                                                  | (olderAct, newerAct) <- zip (drop 1 acts) acts ]
+      []          -> fallback
+    sameResult firstAct secondAct = if actResult firstAct == actResult secondAct then 1 else 0
 
+-- Guesses for the opponent keeper
 keeperExperts :: [Expert KeeperCtx]
 keeperExperts =
   [ Expert 3.0 (const nashKeeper)
   , Expert 1.0 (const (uniformDist zoneCount))
-  , Expert 1.0 (\c -> headOr nashKeeper (map zoneMarginal (kcShooterShots c)))
-  , Expert 0.5 (\c -> headOr nashKeeper (map (mirrorZoneDist . zoneMarginal) (kcShooterShots c)))
-  , Expert 0.7 (\c -> withShots c (zoneMarginal . shooterFreq))
-  , Expert 1.0 (\c -> withShots c (argmaxDist . zoneMarginal . shooterFreq))
-  , Expert 0.5 (\c -> withShots c (mirrorZoneDist . argmaxDist . zoneMarginal . shooterFreq))
-  , Expert 1.0 (\c -> withShots c (argmaxDist . map negate . keeperLosses . shooterFreq))
-  , Expert 0.7 (\c -> headOr nashKeeper (map zoneMarginal (kcShooterAll c)))
-  , Expert 0.7 (\c -> withAll c (argmaxDist . zoneMarginal . leagueFreq))
-  , Expert 0.7 (\c -> withAll c (argmaxDist . map negate . keeperLosses . leagueFreq))
-  , Expert 0.7 (\c -> withAll c (softmax 0.03 . map negate . keeperLosses . leagueFreq))
+  , Expert 1.0 (\ctx -> headOr nashKeeper (map zoneMarginal (kcShooterShots ctx)))  -- Dives to our last shot
+  , Expert 0.5 (\ctx -> headOr nashKeeper (map (mirrorZoneDist . zoneMarginal) (kcShooterShots ctx)))
+  , Expert 0.7 (\ctx -> withShots ctx (zoneMarginal . shooterFreq))
+  , Expert 1.0 (\ctx -> withShots ctx (argmaxDist . zoneMarginal . shooterFreq))
+  , Expert 0.5 (\ctx -> withShots ctx (mirrorZoneDist . argmaxDist . zoneMarginal . shooterFreq))
+  , Expert 1.0 (\ctx -> withShots ctx (argmaxDist . map negate . keeperLosses . shooterFreq))
+  , Expert 0.7 (\ctx -> headOr nashKeeper (map zoneMarginal (kcShooterAll ctx)))
+  , Expert 0.7 (\ctx -> withAll ctx (argmaxDist . zoneMarginal . leagueFreq))
+  , Expert 0.7 (\ctx -> withAll ctx (argmaxDist . map negate . keeperLosses . leagueFreq))
+  , Expert 0.7 (\ctx -> withAll ctx (softmax 0.03 . map negate . keeperLosses . leagueFreq))
   ] ++ habitExperts zoneCount nashKeeper kcKick kcOwnDives
   where
-    shooterFreq c = frequency shotCount 0.05 (kcShooterShots c)
-    leagueFreq c = countsOf shotCount (kcShooterAll c)
-    withShots c f = if null (kcShooterShots c) then nashKeeper else f c
-    withAll c f = if null (kcShooterAll c) then nashKeeper else f c
+    shooterFreq ctx = frequency shotCount 0.05 (kcShooterShots ctx)
+    leagueFreq ctx = countsOf shotCount (kcShooterAll ctx)
+    withShots ctx guess = if null (kcShooterShots ctx) then nashKeeper else guess ctx
+    withAll ctx guess = if null (kcShooterAll ctx) then nashKeeper else guess ctx
 
+-- Guesses for the opponent shooter
 shooterExperts :: [Expert ShooterCtx]
 shooterExperts =
   [ Expert 3.0 (const nashShooter)
   , Expert 1.0 (const (uniformDist shotCount))
   , Expert 0.7 winStayLoseShift
-  , Expert 1.0 (\c -> withDives c (argmaxDist . shotValues . keeperFreq))
-  , Expert 0.7 (\c -> case scKeeperDives c of
-                        d : _ -> argmaxDist (shotValues (zoneHot d))
-                        []    -> nashShooter)
-  , Expert 0.5 (\c -> case scKeeperDives c of
-                        d : _ -> awayFrom d
-                        []    -> nashShooter)
-  , Expert 0.7 (\c -> withAll c (argmaxDist . shotValues . leagueFreq))
-  , Expert 0.7 (\c -> withAll c (softmax 0.03 . shotValues . leagueFreq))
-  , Expert 0.5 (\c -> case scKeeperAll c of
-                        d : _ -> argmaxDist (shotValues (zoneHot d))
-                        []    -> nashShooter)
+  , Expert 1.0 (\ctx -> withDives ctx (argmaxDist . shotValues . keeperFreq))
+  , Expert 0.7 (\ctx -> case scKeeperDives ctx of
+                          lastDive : _ -> argmaxDist (shotValues (zoneHot lastDive))
+                          []           -> nashShooter)
+  , Expert 0.5 (\ctx -> case scKeeperDives ctx of
+                          lastDive : _ -> awayFrom lastDive
+                          []           -> nashShooter)
+  , Expert 0.7 (\ctx -> withAll ctx (argmaxDist . shotValues . leagueFreq))
+  , Expert 0.7 (\ctx -> withAll ctx (softmax 0.03 . shotValues . leagueFreq))
+  , Expert 0.5 (\ctx -> case scKeeperAll ctx of
+                          lastDive : _ -> argmaxDist (shotValues (zoneHot lastDive))
+                          []           -> nashShooter)
   ] ++ habitExperts shotCount nashShooter scKick scOwnShots
   where
-    keeperFreq c = frequency zoneCount 0.3 (map zoneHot (scKeeperDives c))
-    leagueFreq c = countsOf zoneCount (map zoneHot (scKeeperAll c))
-    withDives c f = if null (scKeeperDives c) then nashShooter else f c
-    withAll c f = if null (scKeeperAll c) then nashShooter else f c
-    winStayLoseShift c = case scOwnShots c of
-      Act _ s Goal : _ -> s
-      Act _ s _ : _    -> normalise (map (\x -> 1 - x) s)
-      []               -> nashShooter
-    -- Aim anywhere except the zone the keeper dived to last time,
-    -- with the shot type split evenly.
-    awayFrom d = normalise [if z == d then 0 else 1 | Shot z _ <- allShots]
+    keeperFreq ctx = frequency zoneCount 0.3 (map zoneHot (scKeeperDives ctx))
+    leagueFreq ctx = countsOf zoneCount (map zoneHot (scKeeperAll ctx))
+    withDives ctx guess = if null (scKeeperDives ctx) then nashShooter else guess ctx
+    withAll ctx guess = if null (scKeeperAll ctx) then nashShooter else guess ctx
+    winStayLoseShift ctx = case scOwnShots ctx of
+      Act _ lastShot Goal : _ -> lastShot
+      Act _ lastShot _ : _    -> normalise (map (\prob -> 1 - prob) lastShot)
+      []                      -> nashShooter
+    awayFrom avoidedZone = normalise [if zone == avoidedZone then 0 else 1 | Shot zone _ <- allShots]
 
--- | Plain (undiscounted) frequency with add-one smoothing, the way a
--- simple fictitious-play opponent counts.
+-- Plain counts with +1 smoothing
 countsOf :: Int -> [Dist] -> Dist
-countsOf n xs = weightedSum n 1 [(1, x) | x <- xs]
+countsOf size choices = weightedSum size 1 [(1, choice) | choice <- choices]
 
 headOr :: a -> [a] -> a
-headOr def xs = case xs of
-  x : _ -> x
-  []    -> def
+headOr defaultValue list = case list of
+  first : _ -> first
+  []        -> defaultValue
 
-------------------------------------------------------------------------
--- 3c. Bayesian mixture of experts
-------------------------------------------------------------------------
 
--- | Score every expert on past decisions (newest first) and return the
--- mixed prediction for the current context plus the amount of evidence.
-predictWith :: Params -> Int -> [Expert ctx] -> [(Dist, ctx)] -> ctx -> (Dist, Double)
-predictWith prm n experts history now = (prediction, evidence)
+{-
+    Mixing The Experts Part
+-}
+
+
+data Forecast = Forecast
+  { fcPrediction :: Dist
+  , fcEvidence   :: Double
+  }
+
+-- Bayes-weighted mix of the experts, now and right before each past decision
+forecastWith :: Params -> Int -> [Expert ctx] -> [(Dist, ctx)] -> ctx
+             -> (Forecast, [(Dist, ctx, Forecast)])
+forecastWith params actionCount experts history currentCtx = (currentForecast, pastForecasts)
   where
-    recent = take (pWindow prm) history
-    discounts = iterate (* pDecay prm) 1
-    evidence = sum (zipWith const discounts recent)
-    smooth d = mixDist (1 - pSmoothing prm) d (uniformDist n)
-    score ex = log (expertPrior ex)
-      + sum [ w * log (max 1e-12 (dot obs (smooth (expertGuess ex ctx))))
-            | ((obs, ctx), w) <- zip recent discounts ]
-    scores = map score experts
-    weights = softmax 1 scores
-    prediction = normalise (foldl' (zipWith (+)) (replicate n 0)
-      [map (* w) (smooth (expertGuess ex now)) | (ex, w) <- zip experts weights])
+    recent = take (pWindow params) history
+    smooth dist = mixDist (1 - pSmoothing params) dist (uniformDist actionCount)
+    guessesFor ctx = [smooth (expertGuess expert ctx) | expert <- experts]
+    logPriors = map (log . expertPrior) experts
+    pastGuesses = map (guessesFor . snd) recent
+    logLikelihoods = [ [log (max 1e-12 (dot opponentAction guess)) | guess <- guesses]
+                     | ((opponentAction, _), guesses) <- zip recent pastGuesses ]
+    -- Element k = scores from decisions k and older, so k+1 is what we knew before k
+    accumulate newLogLiks (scores, evidence) =
+      ( zipWith (\logLik score -> logLik + pDecay params * score) newLogLiks scores
+      , 1 + pDecay params * evidence )
+    summaries = scanr accumulate (map (const 0) experts, 0) logLikelihoods
+    forecastFrom guesses (scores, evidence) =
+      Forecast (mixture (softmax 1 (zipWith (+) logPriors scores)) guesses) evidence
+    mixture expertWeights guesses = normalise (foldl' (zipWith (+)) (replicate actionCount 0)
+      [map (* weight) guess | (weight, guess) <- zip expertWeights guesses])
+    currentForecast = forecastFrom (guessesFor currentCtx) (headOr (map (const 0) experts, 0) summaries)
+    pastForecasts = [ (opponentAction, ctx, forecastFrom guesses summary)
+                    | ((opponentAction, ctx), guesses, summary) <- zip3 recent pastGuesses (drop 1 summaries) ]
 
--- | Share of the Nash mix: high with little evidence, never below the floor.
+-- More nash when we have little data
 nashShare :: Params -> Double -> Double
-nashShare prm evidence =
-  pNashFloor prm + (1 - pNashFloor prm) * pNashHalf prm / (pNashHalf prm + evidence)
+nashShare params evidence =
+  pNashFloor params + (1 - pNashFloor params) * pNashHalf params / (pNashHalf params + evidence)
 
-------------------------------------------------------------------------
--- 4. Decisions
-------------------------------------------------------------------------
 
--- | Predict the opponent keeper, then favour the shots that beat it.
+{-
+    Decisions Part
+-}
+
+
+-- Exploit = best reply to the forecast. We replay the opponent's recent decisions and
+-- check whether exploit would have beaten nash on them; the more it would have,
+-- the more we exploit now
+decide :: Params -> Double -> Dist -> (Dist -> [Double]) -> (ctx -> Bool)
+       -> (Forecast, [(Dist, ctx, Forecast)]) -> Dist
+decide params temperature nashDist payoffs wasVsUs (currentForecast, pastForecasts) =
+  mixDist exploitShare (exploitPolicy currentForecast) nashDist
+  where
+    exploitPolicy forecast = mixDist (nashShare params (fcEvidence forecast)) nashDist
+                                     (softmax temperature (payoffs (fcPrediction forecast)))
+    expectedPayoff policy opponentAction = dot policy (payoffs opponentAction)  -- Expected value from the table, no luck involved
+    stepWeight ctx weight = if wasVsUs ctx then weight * pCheckVsUs params else weight
+    advantage = sum [ stepWeight ctx weight * ( expectedPayoff (exploitPolicy forecast) opponentAction
+                                              - expectedPayoff nashDist opponentAction )
+                    | ((opponentAction, ctx, forecast), weight) <- zip (take (pCheckSteps params) pastForecasts)
+                                                                       (iterate (* pCheckDecay params) 1) ]
+    exploitShare = logistic (pCheckBias params + pCheckRate params * advantage)
+
+-- Clamped so it never returns NaN
+logistic :: Double -> Double
+logistic x
+  | isNaN x   = 0
+  | otherwise = 1 / (1 + exp (negate (max (-50) (min 50 x))))
+
 shootWith :: Params -> State -> Gen -> Shot
-shootWith prm st g = sampleFrom allShots policy g
+shootWith params state generator = sampleFrom allShots policy generator
   where
-    history = keeperEvents (myAllShots st) (oppAllFaced st)
-    now = KeeperCtx
-      { kcKick = kick st
-      , kcShooterShots = take memory [e | Just e <- map shotEvidence (myShots st)]
-      , kcShooterAll = shotsIn (take memory (myAllShots st))
-      , kcOwnDives = take memory [a | Just a <- map (diveAct . observed) (oppAllFaced st)]
+    keeperHistory = keeperEvents (myAllShots state) (oppAllFaced state)
+    currentCtx = KeeperCtx
+      { kcKick = kick state
+      , kcShooterShots = take historyLimit [evidence | Just evidence <- map shotEvidence (myShots state)]
+      , kcShooterAll = shotsIn (take historyLimit (myAllShots state))
+      , kcOwnDives = take historyLimit [act | Just act <- map (diveAct . observed) (oppAllFaced state)]
+      , kcVsUs = True
       }
-    (keeperGuess, evidence) = predictWith prm zoneCount keeperExperts history now
-    exploit = softmax (pTempShoot prm) (shotValues keeperGuess)
-    policy = mixDist (nashShare prm evidence) nashShooter exploit
+    policy = decide params (pTempShoot params) nashShooter shotValues kcVsUs
+               (forecastWith params zoneCount keeperExperts keeperHistory currentCtx)
 
--- | Predict the opponent shooter, then favour the zones that stop it.
 keepWith :: Params -> State -> Gen -> Zone
-keepWith prm st g = sampleFrom allZones policy g
+keepWith params state generator = sampleFrom allZones policy generator
   where
-    history = shooterEvents (myAllFaced st) (oppAllShots st)
-    now = ShooterCtx
-      { scKick = kick st
-      , scKeeperDives = take memory [d | Just d <- map dive (oppShots st)]
-      , scKeeperAll = divesIn (take memory (myAllFaced st))
-      , scOwnShots = take memory [a | Just a <- map (shotAct . observed) (oppAllShots st)]
+    shooterHistory = shooterEvents (myAllFaced state) (oppAllShots state)
+    currentCtx = ShooterCtx
+      { scKick = kick state
+      , scKeeperDives = take historyLimit [divedZone | Just divedZone <- map dive (oppShots state)]
+      , scKeeperAll = divesIn (take historyLimit (myAllFaced state))
+      , scOwnShots = take historyLimit [act | Just act <- map (shotAct . observed) (oppAllShots state)]
+      , scVsUs = True
       }
-    (shotGuess, evidence) = predictWith prm shotCount shooterExperts history now
-    exploit = softmax (pTempKeep prm) (map negate (keeperLosses shotGuess))
-    policy = mixDist (nashShare prm evidence) nashKeeper exploit
+    policy = decide params (pTempKeep params) nashKeeper (map negate . keeperLosses) scVsUs
+               (forecastWith params shotCount shooterExperts shooterHistory currentCtx)

@@ -1,0 +1,135 @@
+=== v4
+20 teams x 12 runs
+team                     pts/m    gd/m   rank
+v4                       2.320  +1.310   1.15
+v2                       2.185  +1.143   1.87
+soft_fictitious          1.808  +0.590   3.47
+fictitious               1.700  +0.383   4.09
+freq                     1.530  +0.238   5.98
+nash                     1.509  +0.193   6.43
+no_repeat                1.414  +0.076   7.73
+echo_away                1.314  -0.041  10.20
+sequence                 1.307  -0.159  10.07
+house_echo               1.250  -0.125  11.55
+left_foot                1.247  -0.208  11.75
+wsls                     1.220  -0.195  12.34
+mirror                   1.220  -0.183  12.38
+stay_keeper              1.191  -0.179  13.17
+house_corners            1.173  -0.175  13.52
+biased                   1.117  -0.310  14.85
+house_random             1.108  -0.308  15.40
+power_centre             1.017  -0.675  17.22
+cycle                    1.008  -0.577  17.22
+top_bins                 0.795  -0.797  19.60
+
+v4 vs:
+  biased                  2.108  +0.888
+  cycle                   2.962  +2.975
+  echo_away               2.448  +1.219
+  fictitious              2.829  +2.181
+  freq                    2.058  +0.771
+  house_corners           2.433  +1.173
+  house_echo              2.363  +1.042
+  house_random            2.173  +0.944
+  left_foot               2.444  +1.454
+  mirror                  2.402  +1.321
+  nash                    1.354  +0.008
+  no_repeat               1.756  +0.483
+  power_centre            2.896  +2.606
+  sequence                2.925  +2.744
+  soft_fictitious         1.762  +0.512
+  stay_keeper             2.231  +0.973
+  top_bins                2.773  +1.862
+  v2                      1.704  +0.404
+  wsls                    2.446  +1.342
+
+=== a_only
+20 teams x 12 runs
+team                     pts/m    gd/m   rank
+a_only                   2.320  +1.320   1.25
+v2                       2.206  +1.162   1.75
+soft_fictitious          1.815  +0.600   3.34
+fictitious               1.689  +0.380   4.35
+freq                     1.529  +0.241   6.11
+nash                     1.525  +0.211   6.15
+no_repeat                1.410  +0.081   7.97
+echo_away                1.324  -0.045   9.86
+sequence                 1.321  -0.154   9.84
+left_foot                1.260  -0.201  11.53
+house_echo               1.250  -0.121  11.47
+wsls                     1.222  -0.178  12.22
+mirror                   1.222  -0.189  12.32
+stay_keeper              1.188  -0.195  13.18
+house_corners            1.180  -0.165  13.33
+biased                   1.112  -0.324  14.96
+house_random             1.076  -0.341  15.79
+power_centre             0.998  -0.684  17.52
+cycle                    0.997  -0.603  17.35
+top_bins                 0.789  -0.795  19.70
+
+a_only vs:
+  biased                  2.135  +0.921
+  cycle                   2.967  +2.996
+  echo_away               2.440  +1.262
+  fictitious              2.790  +2.056
+  freq                    2.027  +0.798
+  house_corners           2.477  +1.217
+  house_echo              2.358  +1.069
+  house_random            2.127  +0.908
+  left_foot               2.417  +1.433
+  mirror                  2.427  +1.379
+  nash                    1.385  +0.044
+  no_repeat               1.750  +0.483
+  power_centre            2.887  +2.602
+  sequence                2.912  +2.731
+  soft_fictitious         1.817  +0.569
+  stay_keeper             2.248  +1.021
+  top_bins                2.825  +1.910
+  v2                      1.677  +0.360
+  wsls                    2.415  +1.323
+
+=== new
+20 teams x 12 runs
+team                     pts/m    gd/m   rank
+new                      2.321  +1.326   1.13
+v2                       2.182  +1.143   1.89
+soft_fictitious          1.834  +0.633   3.26
+fictitious               1.684  +0.373   4.20
+freq                     1.508  +0.224   6.36
+nash                     1.501  +0.188   6.37
+no_repeat                1.436  +0.112   7.52
+sequence                 1.332  -0.151   9.57
+echo_away                1.306  -0.057  10.30
+house_echo               1.262  -0.123  11.28
+mirror                   1.232  -0.175  12.11
+left_foot                1.225  -0.225  12.32
+wsls                     1.206  -0.203  12.72
+stay_keeper              1.177  -0.208  13.54
+house_corners            1.164  -0.190  13.71
+biased                   1.141  -0.293  14.34
+house_random             1.102  -0.294  15.32
+cycle                    1.016  -0.569  17.08
+power_centre             1.016  -0.679  17.18
+top_bins                 0.774  -0.831  19.78
+
+new vs:
+  biased                  2.035  +0.846
+  cycle                   2.956  +3.012
+  echo_away               2.442  +1.223
+  fictitious              2.790  +2.031
+  freq                    2.102  +0.840
+  house_corners           2.379  +1.123
+  house_echo              2.342  +1.019
+  house_random            2.069  +0.865
+  left_foot               2.500  +1.567
+  mirror                  2.531  +1.502
+  nash                    1.427  +0.079
+  no_repeat               1.669  +0.392
+  power_centre            2.900  +2.587
+  sequence                2.948  +2.933
+  soft_fictitious         1.840  +0.600
+  stay_keeper             2.198  +0.910
+  top_bins                2.848  +2.069
+  v2                      1.708  +0.317
+  wsls                    2.419  +1.269
+

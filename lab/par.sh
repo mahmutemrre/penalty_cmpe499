@@ -1,6 +1,6 @@
 #!/bin/sh
-# Run the arena on several cores with disjoint seed blocks and merge tables.
-#   ./par.sh JOBS SEEDS_PER_JOB [arena args...]
+# Runs the arena on several cores (different seeds per job) and merges the tables
+# Usage: ./par.sh JOBS SEEDS_PER_JOB [arena args...]
 jobs=$1; per=$2; shift 2
 bin=$(cabal list-bin arena)
 out=$(mktemp -d)

@@ -1,8 +1,6 @@
--- | Local league simulator closer to the official format than the kit's
--- league command: in every league leg each pair plays ONE match, and all
--- six histories (pairing and league-wide) grow kick by kick.
---
---   cabal run arena -- [--legs L] [--seeds N] [--hide-aim] [--focus NAME]
+-- Local league, closer to the real one than the kit's league command:
+-- each pair plays one match per leg and all six histories grow kick by kick
+-- Usage: arena [--legs L] [--seeds N] [--hide-aim] [--focus NAME] [--variants "a b"] [--pool "x y"] [--no-pool]
 module Main (main) where
 
 import Data.List (foldl', sortOn)
@@ -28,9 +26,9 @@ data K = K
   }
 
 data World = World
-  { shotsOf :: Map.Map String [K]              -- newest first
+  { shotsOf :: Map.Map String [K]              -- Newest first
   , facedOf :: Map.Map String [K]
-  , pairOf  :: Map.Map (String, String) [K]    -- key sorted
+  , pairOf  :: Map.Map (String, String) [K]    -- Key sorted
   }
 
 emptyWorld :: World
@@ -78,7 +76,7 @@ addKick k w = w
   , pairOf = Map.insertWith (++) (pairKey (kShooterN k) (kKeeperN k)) [k] (pairOf w)
   }
 
--- | One match; returns goals of a, goals of b.
+-- Plays one match, returns (goals of a, goals of b)
 playMatch :: Bool -> Int -> Int -> Int -> Bot -> Bot -> (Gen, World) -> ((Int, Int), (Gen, World))
 playMatch reveal nLegs lg rnd a b (g0, w0) =
   let order = [(n, s) | n <- [1 .. 5], s <- [True, False]]  -- True = a shoots
@@ -116,7 +114,7 @@ addResult f a r = r
   , rPts = rPts r + (if f > a then 3 else if f == a then 1 else 0) }
 
 type Table = Map.Map String Row
-type PairStats = Map.Map (String, String) (Int, Int, Int)  -- matches, points, goal diff
+type PairStats = Map.Map (String, String) (Int, Int, Int)  -- Matches, points, goal diff
 
 runLeague :: Bool -> Int -> Int -> [Bot] -> (Table, PairStats)
 runLeague reveal nLegs seed bots =
@@ -135,7 +133,7 @@ runLeague reveal nLegs seed bots =
       (table, pstats, _) = foldl' go (Map.empty, Map.empty, (mkGen seed, emptyWorld)) fixtures
    in (table, pstats)
 
--- | All pairs, in a leg-dependent order so histories differ per leg.
+-- All pairs, shuffled differently in every leg
 rotatedPairs :: Int -> Int -> [Bot] -> [(Bot, Bot)]
 rotatedPairs seed lg bots =
   let ps = [(a, b) | (i, a) <- zip [0 :: Int ..] bots, (j, b) <- zip [0 ..] bots, i < j]
@@ -157,8 +155,10 @@ main = do
       reveal = "--hide-aim" `notElem` args
       onlyVariants = words (strOpt "--variants" "")
       noPool = "--no-pool" `elem` args
+      onlyPool = words (strOpt "--pool" "")
       vs = [b | b <- variants, null onlyVariants || botName b `elem` onlyVariants]
-      bots = vs ++ (if noPool then [] else opponentPool)
+      pool = [b | b <- opponentPool, null onlyPool || botName b `elem` onlyPool]
+      bots = vs ++ (if noPool then [] else pool)
       focus = strOpt "--focus" (botName (head vs))
       results = [runLeague reveal nLegs s bots | s <- [seed0 .. seed0 + nSeeds - 1]]
       tables = map fst results
@@ -187,3 +187,7 @@ main = do
                          (fromIntegral d / fromIntegral m :: Double)
             else pure ())
         (Map.toList pairs)
+  -- With --matrix also print every pair, for the full head to head table
+  if "--matrix" `elem` args
+    then mapM_ (\((a, b), (m, p, d)) -> printf "pair %s %s %d %d %d\n" a b m p d) (Map.toList pairs)
+    else pure ()

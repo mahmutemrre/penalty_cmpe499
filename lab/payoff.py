@@ -21,7 +21,7 @@ np.save('M.npy',M)
 np.set_printoptions(precision=3,suppress=True,linewidth=200)
 print('keeper:',Z)
 for (z,t),r in zip(shots,M): print(f'{z} {t:6s}',r, ' min %.3f mean %.3f'%(r.min(),r.mean()))
-# shooter maximin
+# Shooter maximin
 n,m=M.shape
 c=np.zeros(n+1);c[-1]=-1
 A=np.hstack([-M.T,np.ones((m,1))]);b=np.zeros(m)
@@ -31,7 +31,7 @@ v=r.x[-1];ps=r.x[:-1]
 print('value',v)
 for s,p in zip(shots,ps):
     if p>1e-4: print(s,round(p,4))
-# keeper minimax
+# Keeper minimax
 c=np.zeros(m+1);c[-1]=1
 A=np.hstack([M,-np.ones((n,1))])
 Aeq=np.hstack([np.ones((1,m)),np.zeros((1,1))])

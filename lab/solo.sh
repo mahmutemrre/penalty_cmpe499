@@ -1,6 +1,6 @@
 #!/bin/sh
-# Enter each candidate ALONE into the same field (pool + v2), same seeds.
-#   ./solo.sh "cand1 cand2 ..." JOBS SEEDS_PER_JOB [arena args...]
+# Each candidate plays alone in the same field (pool + v2) with the same seeds
+# Usage: ./solo.sh "cand1 cand2 ..." JOBS SEEDS_PER_JOB [arena args...]
 cands=$1; shift
 for c in $cands; do
   echo "=== $c"

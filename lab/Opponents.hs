@@ -1,5 +1,4 @@
--- | A pool of practice opponents that imitate strategies classmates are
--- likely to write. Used only for local experiments, never submitted.
+-- Practice opponents that copy strategies classmates might write (lab only)
 module Opponents (opponentPool, mkBot) where
 
 import Data.List (maximumBy, minimumBy)
@@ -35,12 +34,12 @@ mostCommon zs = Just (fst (maximumBy (comparing snd) (counts zs)))
 sampleD :: [a] -> [Double] -> Gen -> a
 sampleD xs ws g = fst (weighted (zip xs ws) g)
 
--- | Plays the minimax mixes and nothing else.
+-- Only plays the nash mixes
 nashBot :: Bot
 nashBot = Bot "nash" (\_ g -> sampleD allShots S.nashShooter g)
                      (\_ g -> sampleD allZones S.nashKeeper g)
 
--- | A fixed, lopsided habit.
+-- Fixed lopsided habit
 biasedBot :: Bot
 biasedBot = Bot "biased" sh kp
   where
@@ -48,8 +47,7 @@ biasedBot = Bot "biased" sh kp
                      [0.4, 0.2, 0.2, 0.2] g
     kp _ g = sampleD [LD, RD, CM] [0.4, 0.3, 0.3] g
 
--- | Keeper dives to the opponent's most frequent zone; shooter aims at a
--- corner the keeper has used least.
+-- Keeper: opponent's favourite zone, shooter: the corner the keeper used least
 freqBot :: Bot
 freqBot = Bot "freq" sh kp
   where
@@ -64,7 +62,7 @@ freqBot = Bot "freq" sh kp
           (z, _) = pick [c | c <- corners, score c == low] g
        in Shot z Placed
 
--- | Deterministic best response to the opponent's league-wide frequencies.
+-- Always the best reply to the opponent's league-wide counts
 fictitiousBot :: Bot
 fictitiousBot = Bot "fictitious" sh kp
   where
@@ -80,7 +78,7 @@ fictitiousBot = Bot "fictitious" sh kp
           losses = S.keeperLosses freq
        in fst (minimumBy (comparing snd) (zip allZones losses))
 
--- | Softmax version of the above, harder to exploit.
+-- Softmax version of the one above, harder to exploit
 softFictitiousBot :: Bot
 softFictitiousBot = Bot "soft_fictitious" sh kp
   where
@@ -94,13 +92,12 @@ softFictitiousBot = Bot "soft_fictitious" sh kp
           freq = S.normalise [fromIntegral (length (filter (== i) shots)) + 1 | i <- [0 .. 17]]
        in sampleD allZones (S.softmax 0.04 (map negate (S.keeperLosses freq))) g
 
--- | Blasts down the middle, keeper never moves.
+-- Power down the middle, keeper never moves
 powerCentreBot :: Bot
 powerCentreBot = Bot "power_centre" sh (\_ _ -> CM)
   where sh _ g = Shot (fst (pick [CD, CM, CU] g)) Power
 
--- | Keeper copies the opponent's last shot zone; shooter avoids the
--- keeper's last dive.
+-- Keeper copies the last shot, shooter avoids the keeper's last dive
 echoAwayBot :: Bot
 echoAwayBot = Bot "echo_away" sh kp
   where
@@ -116,7 +113,7 @@ echoAwayBot = Bot "echo_away" sh kp
           (t, _) = pick allShotTypes g1
        in Shot z t
 
--- | Win-stay, lose-shift in both roles.
+-- Win-stay lose-shift in both roles
 wslsBot :: Bot
 wslsBot = Bot "wsls" sh kp
   where
@@ -129,8 +126,7 @@ wslsBot = Bot "wsls" sh kp
       r : _ | result r == Saved, Just d <- dive r -> d
       _ -> fst (pick allZones g)
 
--- | Confused about the viewpoint: dives to the MIRROR of the opponent's
--- favourite zone; shoots random low corners.
+-- Mixes up left and right: dives to the mirror of the favourite zone
 mirrorBot :: Bot
 mirrorBot = Bot "mirror" sh kp
   where
@@ -139,7 +135,7 @@ mirrorBot = Bot "mirror" sh kp
       Just z -> S.mirrorZone z
       Nothing -> fst (pick [LD, RD] g)
 
--- | Likes the top corners and dives to corners.
+-- Top corners, keeper dives to corners
 topBinsBot :: Bot
 topBinsBot = Bot "top_bins" sh kp
   where
@@ -148,7 +144,7 @@ topBinsBot = Bot "top_bins" sh kp
               in Shot z t
     kp _ g = fst (pick [LD, LU, RD, RU] g)
 
--- | Strong side preference in both roles.
+-- Strong preference for the left side
 leftFootBot :: Bot
 leftFootBot = Bot "left_foot" sh kp
   where
@@ -156,14 +152,14 @@ leftFootBot = Bot "left_foot" sh kp
                      [0.35, 0.25, 0.2, 0.2] g
     kp _ g = sampleD [LD, LM, CM, RM] [0.3, 0.3, 0.2, 0.2] g
 
--- | Keeper mostly stays; shooter uses mid-height sides with power.
+-- Keeper mostly stays, shooter goes power to the middle sides
 keeperStaysBot :: Bot
 keeperStaysBot = Bot "stay_keeper" sh kp
   where
     sh _ g = Shot (fst (pick [LM, RM] g)) Power
     kp _ g = sampleD [CM, LD, RD] [0.7, 0.15, 0.15] g
 
--- | The same scripted sequence in every match, by kick number.
+-- Same fixed sequence in every match
 sequenceBot :: Bot
 sequenceBot = Bot "sequence" sh kp
   where
@@ -171,7 +167,7 @@ sequenceBot = Bot "sequence" sh kp
                 !! (max 1 (min 5 (kick st)) - 1)
     kp st _ = [RD, LD, CM, RM, LM] !! (max 1 (min 5 (kick st)) - 1)
 
--- | Never repeats its previous zone (in either role), otherwise random corners.
+-- Never picks the same zone twice in a row
 noRepeatBot :: Bot
 noRepeatBot = Bot "no_repeat" sh kp
   where
@@ -186,7 +182,7 @@ noRepeatBot = Bot "no_repeat" sh kp
                     [] -> Nothing
                in fst (pick [c | c <- [LD, RD, CM, LM, RM], Just c /= prev] g)
 
--- | Cycles through zones across its whole league history.
+-- Cycles through a few zones over the whole league
 cycleBot :: Bot
 cycleBot = Bot "cycle" sh kp
   where

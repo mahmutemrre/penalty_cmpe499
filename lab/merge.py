@@ -1,4 +1,4 @@
-"""Average the league tables printed by several arena runs."""
+# Averages the league tables of several arena runs
 import sys, re, collections
 pts = collections.defaultdict(list); gd = collections.defaultdict(list); rk = collections.defaultdict(list)
 vs = collections.defaultdict(list); header = None

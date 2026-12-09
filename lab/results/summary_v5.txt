@@ -1,0 +1,22 @@
+new (Strategy.hs with nash fix + exploit check) vs v4 (old submission)
+96 leagues per candidate (12 jobs x 8 seeds, seeds 1-96), 5 legs, mean ± standard error over the 12 jobs
+command: ./run_experiments.sh   raw tables: e1_*.txt .. e4_*.txt
+
+E1 main field (18 pool bots + v2), aims hidden
+  v4      pts/m 2.320 ± 0.014   gd/m +1.310 ± 0.013   rank 1.15 ± 0.05
+  a_only  pts/m 2.320 ± 0.009   gd/m +1.320 ± 0.010   rank 1.25 ± 0.04
+  new     pts/m 2.321 ± 0.013   gd/m +1.326 ± 0.015   rank 1.13 ± 0.03
+
+E2 main field, aims revealed
+  v4      pts/m 2.345 ± 0.015   gd/m +1.355 ± 0.019   rank 1.13 ± 0.04
+  new     pts/m 2.327 ± 0.009   gd/m +1.340 ± 0.012   rank 1.12 ± 0.03
+
+E3 strong field (v2, v3, 4 near-copies of v4, nash, soft_fictitious, fictitious, freq, no_repeat), aims hidden
+  v4      pts/m 1.528 ± 0.017   gd/m +0.244 ± 0.016   rank 5.07 ± 0.24
+  new     pts/m 1.575 ± 0.013   gd/m +0.262 ± 0.015   rank 4.17 ± 0.20
+  goal diff per match vs the 4 near-copies (pooled): v4 -0.153 ± 0.024, new -0.008 ± 0.023
+
+E4 new and v4 in the same league (full pool + v2), aims hidden
+  v4      pts/m 2.240 ± 0.010   rank 1.80 ± 0.09
+  new     pts/m 2.219 ± 0.010   rank 1.90 ± 0.09
+  head to head: new vs v4 gd/m +0.079 ± 0.085

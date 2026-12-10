@@ -1,128 +1,184 @@
 # Agent notes: CMPE499 Penalty Shootout League
 
-Handoff notes for any agent (or person) continuing this work. Read this before touching `Strategy.hs`.
-Last updated: 2026-12-09.
+Handoff for the next Claude session. Read this before touching `Strategy.hs`.
+Last updated: 2026-12-10.
 
 ---
 
+## 0. Real league data (runs 56 and 57)
+
+**Runs 56 and 57 were both played with our initial strategy, unchanged between the two runs** (user, 2026-12-10).
+That file was **V5**: `Strategy.hs` of commit `b3e103c` ("Fix Nash mixes, add exploit check, cleanup and new experiments", committed 2026-12-10 01:27 +0300), frozen copy `lab/versions/V5_b3e103c.hs`. Identified by the user ("the version we changed in the night around 1-2 am") and git: it is the only change to `Strategy.hs` in that window.
+
+Two names, used the same way in `findings.md`:
+- **Initial strategy**: the file that played runs 56 and 57.
+- **Candidate**: the current `Strategy.hs` (= `lab/versions/H2H_v2.hs`, which is H2H_v1 without the uniform predictor). It was designed from run-56 data and
+  checked on run-57 data. **It has never played in a real run.** The run-57 analysis did not change it.
+
+Files: `Real_Necmispor_all_runs_run56.json` (run 56), `Real_Necmispor_run57.json` (run 57, includes our final standing),
+`Real_Necmispor_all_runs_run57.json` (both runs). Replay format: `lab/real_run56.txt`, `lab/real_run57.txt`.
+
+Full write-up with confidence levels: **`findings.md`**. `findings.md` tags every number [REAL] (league download), [REPLAY]
+(real kicks, hypothetical choices of ours) or [SIMULATED] (lab bots). **Only the real league data is real**; keep
+labelling results that way. Code changes and when they take effect: **`updates.md`**. Short version:
+- **Initial strategy, real:** 1.30 points per match in run 56, 1.38 in run 57 (rank 12). In both runs it was at
+  about the Nash value (0.787 goals per kick): readable shooter (repeated its last aim ~35%), keeper on CM ~50%.
+- **Real opponents are mostly simple rule bots**: copy our last shot, side copy, our most frequent zone, best answer to our
+  recent mix, quiet low corner. Some switched rules between runs (PanTeam, Catspor, Canolar). EG_FC (1st in run 57):
+  near-Nash shooter, keeper dives to our most frequent zone.
+- **Replay:** the initial strategy's own logic, fed only head-to-head kicks, scores far better than it did in reality
+  in both runs (run 56: 0.832 / 0.742 per kick vs real 0.771 / 0.783 expected). So the opponents' league-wide
+  kicks made the real forecasts worse. Exact mechanism unknown; hidden aims do not explain it.
+- **Candidate** = head-to-head modelling plus new experts for those rules. Replay: 0.845 / 0.736 on run 57,
+  which it was not built from; replay expected points about 1.8 on both runs (an upper bound, since opponents can't react).
+  Simulated leagues vs imitation bots: 1st in all 30 leagues for both run-56 and run-57 imitations.
+- **Known weakness:** concedes 0.01–0.02 more per kick than Nash against near-Nash shooters (PanTeam, 03af, Banana, Lightning).
+
 ## 1. Ground rules from the user
 
-- **Never publish or upload anything** (no league website upload, no artifacts, no external posting). The user uploads `Strategy.hs` themselves.
-- The user says the professor emailed permission to use AI. The PDF (section 12) is older and forbids AI-written code/report. Not our call; flag it, don't lecture.
-- The written report (3–4 pages) must be written by the students themselves. Supply data/experiments, not report prose, unless explicitly asked.
-- User preferences: short, precise replies; no LaTeX; step by step when explaining. The user sometimes writes in Turkish; answer in the language they use.
-- Deadline in the PDF: 6 Dec 2026 23:59 (already passed on 2026-12-09; the user was told to confirm whether uploads still count).
+- **Bots (user, 2026-12-10):** the old test bots for the initial version (`lab/Opponents.hs`, with `run_experiments.sh`
+  and `solo.sh`) were **deleted** at the user's request; they are only in git history. **Use** `lab/RealSims.hs`, the
+  imitations of the real teams (arena default = run 57, `--real` = run 56), and refit them when a team changes.
+  Decisions come from real data and the replay first; simulations are a secondary check.
 
-## 2. The assignment in one paragraph
+- **The current assignment text** is `PenaltyLeague_Project.pdf` (updated version, 2026-12-10).
+  Compared with the first version, the "Academic integrity and permitted AI use" section was removed.
+  It still says the code must be "your own work" / "original", and the **report must be written by
+  the students without AI-generated text**. Do not write report prose.
+- The user asked to rewrite comments so the code "looks less AI-written" / avoids AI-detection patterns.
+  **That part was declined** (it would mean disguising authorship). Readability and style requests are fine.
+- **Never upload or publish** anything. The user uploads `Strategy.hs` themselves.
+- Deadline in the PDF: 6 Dec 2026, 23:59 (already passed). The user was asked whether uploads still count; no answer yet.
+- Grading: ranks 1–5 all get the same league points, so **staying reliably top-5 matters more than maximising points**.
+- Server limits: one file, at most 64 KB, Safe Haskell, GHC 9.4.7, 1 s and 512 MB per decision, no IO.
 
-Write a pure Haskell module `Strategy (shoot, keep)` with
-`shoot :: State -> Gen -> Shot` and `keep :: State -> Gen -> Zone`. Each match: 5 kicks per team, all 10 played; win 3, draw 1, loss 0. Round robin, each pair meets once per league leg; ranking = points, goal diff, goals scored, wins, name. Grading: 25 code correctness, 25 functional code quality, 25 report, and league rank (ranks 1–5 all get the same top league points, so **robustly staying top 5 matters more than maximising points**). Limits: one file ≤ 64 KB, Safe Haskell, GHC 9.4.7 on the server, 1 s and 512 MB per decision, no IO. Server compiles and plays 2 test matches vs `house_random` on upload; max 30 uploads / 24 h.
+### Code style the user wants in Strategy.hs
+- Comments: short, mostly one line, a few 2–3 line ones where really needed, **first letter capitalised,
+  no dot at the end**, no `-- |` / `-- ^` markers.
+- Section headers are block comments with two blank lines before and after, every word capitalised:
+  ```haskell
+  {-
+      Physics Part
+  -}
+  ```
+- **Descriptive variable names** (`generator`, `state`, `physics`, `aimX`, `opponentAction`, …).
+  Short names only where a long one does not help (`dot xs ys`, `x` in `normalCdf`/`logistic`).
+- The names the lab imports stay unchanged (`Params` fields, `defaultParams`, `shootWith`, `keepWith`,
+  `nashShooter`, `nashKeeper`, `shotValues`, `keeperLosses`, `normalise`, `softmax`, `shotIndex`, `mirrorZone`).
+  Renaming them means also editing `lab/Variants.hs`, `lab/RealSims.hs`, `lab/ReplayVariants.hs` and `lab/NashCheck.hs`.
 
-## 3. Environment
+---
 
-- macOS arm64. Haskell installed with GHCup (non-interactive): GHC 9.4.7 + cabal 3.16 in `~/.ghcup/bin`. **Prepend it to PATH**: `export PATH=$HOME/.ghcup/bin:$PATH` (shell profile was not modified).
-- Python 3 (miniconda) with numpy/scipy is available for offline maths.
-- Build the kit: `cabal build lib:penalty-kit exe:play exe:bot` from `penalty-kit/`.
-- **Kit bug (not ours):** `exe:league` (`app/League.hs`) fails to compile: its import `Penalty.Types (HistoryEntry (..), KickRecord)` lacks the `State` fields used in a record update. Plain `cabal build` therefore errors at the end; build the named targets instead. Do not "fix" kit files unless the user asks.
-- The git repo root is the user's home directory; nothing has been committed. Don't commit unless asked.
+## 2. Environment and repo
 
-## 4. Files
+- Repo: `/Users/akin/Desktop/GitHub/penalty_cmpe499`, remote `origin` = `github.com/mahmutemrre/penalty_cmpe499`.
+- Branch `strategy-improvements` holds all the work below (commit `b3e103c`, pushed). `main` is the old V4.
+- `src/Penalty/Bots.hs` has an uncommitted, comment-only edit made by someone else. Left out on purpose; ask the user.
+- GHC 9.4.7 and cabal 3.16 are installed with GHCup: `export PATH=$HOME/.ghcup/bin:$PATH`.
+- Build: `cabal build lib:penalty-kit exe:play exe:bot` (plain `cabal build` fails because the kit's `exe:league` has a bug; not ours, don't fix).
+- Lab: `cd lab && ./sync.sh ../Strategy.hs StrategyLab && cabal build arena nashcheck timing`.
+  **Re-run `./sync.sh` after every change to Strategy.hs**, otherwise the lab tests the old copy.
+- System `python3` has no numpy/scipy. Scripts are pure Python.
+- 15 cores. One 20-team, 5-leg league takes about 17 s on one core.
+
+---
+
+## 3. What the strategy does (`Strategy.hs`)
+
+1. **Payoff table.** The goal probability for all 18 shots x 9 keeper zones, from the public physics.
+   The save chance splits into an x part and a y part, so only 1D integrals are needed.
+   We checked the table against a Monte Carlo run of the referee formulas (agrees within 0.001).
+2. **Nash baseline.** The unexploitable mixes, hard-coded (game value **0.7867** goals per kick):
+   - Shooter: LD/RD Placed 0.1937, LU/RU Placed 0.1897, CD Power 0.2333
+   - Keeper: LD/RD 0.1035, LM/RM 0.2187, CM 0.3557
+3. **Opponent model.** About 20 simple "experts" per role (copy our last shot, side copy, dive to our favourite zone,
+   best-reply to our frequencies, reaction tables, quiet corner, own habits, …). Each one is scored on the
+   opponent's kicks **against us only** (`headToHead`; the initial strategy used its kicks against every team),
+   and they are mixed with Bayesian weights.
+4. **Exploit policy.** A near-greedy best reply to the mixed prediction (softmax temperature 0.003).
+5. **The check (new).** Replay the opponent's last 60 decisions. For each one, compare what the exploit
+   policy of that moment would have earned with what Nash would have earned, using exact expected values
+   from the table (so luck doesn't enter). Decisions made against us count 3x. The summed advantage goes
+   through a logistic to give the exploit share; the rest is Nash.
+   Parameters: `pCheckSteps 60, pCheckDecay 0.95, pCheckVsUs 3, pCheckRate 4, pCheckBias 1.5`.
+
+Decision time is about 20–30 ms with 5,000-entry histories (`lab/timing`, checked 2026-12-10, 28 MiB in total).
+The file is about 30 KB and compiles under `-Wall -XSafe` with no warnings.
+
+---
+
+## 4. What was done in this session
+
+- **Fix A, Nash mixes.** The old constants came from an inaccurate Gauss–Hermite integration (`lab/payoff.py`).
+  The old keeper mix could be beaten by LD/RD Placed (0.793 vs 0.787). Fixed; `lab/NashCheck.hs` verifies it (gap 0.0003).
+- **Fix B, the check** (section 3, step 5). Built to stop losses to bots that read us and to Nash players.
+- Comments rewritten and variable names made descriptive, all without changing behaviour:
+  fixed-seed games and an arena league give byte-identical output before and after.
+- Lab additions: `v4` baseline (`lab/gen/StrategyV4.hs`), four near-copies of V4 as stand-ins for similar classmate bots,
+  arena `--pool "names"` and `--matrix` options, `compare.sh`, `run_experiments.sh`, `stats.py` (standard errors), `matrix.py` (head-to-head table).
+
+---
+
+## 5. OBSOLETE: experiment results against the deleted old test bots (history only, see section 1)
+
+96 leagues per candidate, 5 legs, ± = one standard error. Details in `lab/results/summary_v5.txt`; re-run with `lab/run_experiments.sh` (about 50 min).
+
+| Test | old v4 | new | Reading |
+|---|---|---|---|
+| Main field (18 lab bots + v2), aims hidden | 2.320 pts/m | 2.321 | Same |
+| Main field, aims revealed | 2.345 | 2.327 | Same (about 1 SE) |
+| Strong field (v2, v3, 4 near-copies, 5 smart lab bots) | 1.528, rank 5.07 | 1.575, rank 4.17 | New better |
+| Goal diff/match vs the 4 near-copies | −0.153 ± 0.024 | −0.008 ± 0.023 | Losing to similar bots fixed |
+| Both in one league | 2.240 | 2.219 | Noise; head-to-head +0.08 ± 0.09 |
+
+Fix A alone shows no measurable effect (none of our bots exploit that leak).
+
+**Known weakness of the new version:** against only mildly exploitable bots (`no_repeat`, `soft_fictitious`)
+the check is too jumpy. The per-decision advantage is a few hundredths of a goal while the opponent's randomness adds
+about ±0.3, so the sum often turns negative by chance and we fall back to Nash and give up a real edge
+(vs `no_repeat`: +0.30 goal diff/match vs +0.43 for the best near-copy). That is why "new" averaged 4th rather than 1st in
+the strong field. The top five there were within about 0.04 pts/match, so the rank itself is close to noise.
+
+General lessons: per-match points have SD of about 1.3, so differences under about 0.05 pts/match are noise. Test candidates one at a time
+in the same field with the same seeds (`compare.sh`); putting many of our own variants in one league distorts results.
+
+---
+
+## 6. Older ideas (from before the real data; item 2 was since tested in replay, no gain, see `findings.md` section 6)
+
+1. **Make the check less jumpy:** divide the summed advantage by its expected noise (a t-statistic style score), so we only
+   retreat to Nash when the loss is clearly larger than chance. Should keep the protection against bots that read us.
+2. **Warmer softmax** (temperature 0.008 instead of 0.003), which made the best near-copies harder to read.
+3. Test 1 and 2 in both the main and the strong field (about 30 min). Switch only if it wins in the strong field without losing in the main field.
+4. Lower priority, skipped on purpose: score-dependent tactics (no benefit, each kick is binary), "level-2" experts, more parameter sweeps.
+
+**But first priority whenever available: real league data** (section 0). Tuning further against our own made-up bots has limited value.
+
+---
+
+## 7. Open questions only real data can answer
+
+- Does the server hide opponents' aims? (The code handles both: with hidden aims it infers them from the ball position.)
+- Why did league-wide histories hurt the initial strategy? Unknown; the candidate avoids them.
+- How does the candidate do for real? Only the next run that uses it can tell (compare with the replay's ~1.8 points per match).
+- Answered by runs 56 and 57: classmates are mostly simple rule bots or near-Nash mixes, and some change between runs.
+
+---
+
+## 8. File map
 
 | Path | What |
-| --- | --- |
-| `Strategy.hs` | **The submission.** Final version (= `lab/versions/V4_final.hs`). |
-| `PenaltyLeague_Project.pdf` | Assignment text. |
-| `src/Penalty/*.hs`, `app/*.hs` | Kit (types, RNG, physics, referee, house bots). Don't edit. |
-| `lab/` | Local experiment harness (never submitted). |
-| `lab/Arena.hs` | League simulator closer to the official format than the kit's: every leg each pair plays ONE match, all six histories grow kick by kick, optional hidden aims. |
-| `lab/Opponents.hs` | 18 opponent bots (3 house bots + 15 classmate-style bots). |
-| `lab/Variants.hs` | Which versions/params of our bot enter the league. Edit this to test ideas. |
-| `lab/sync.sh` | `./sync.sh SRC ModuleName` copies a strategy file to `lab/gen/ModuleName.hs`, replacing the export list so internals (`shootWith`, `Params`, …) are importable. Run `./sync.sh` after every change to `Strategy.hs` (creates `StrategyLab`). |
-| `lab/par.sh` | `./par.sh JOBS SEEDS_PER_JOB [arena args]` runs arena in parallel on disjoint seeds and merges tables (`merge.py`). |
-| `lab/solo.sh` | `./solo.sh "candA candB" JOBS SEEDS [args]` enters each candidate ALONE (plus `v2` as a strong rival) into the same field. **The most trustworthy comparison.** |
-| `lab/Timing.hs` | Worst-case decision time with synthetic histories: `$(cabal list-bin timing) 5000`. |
-| `lab/payoff.py` | Python: payoff matrix + Nash equilibrium via LP. |
-| `lab/versions/` | Frozen versions: `V2.hs`, `V3.hs`, `V4_final.hs`. To use one as an opponent: `./sync.sh versions/V3.hs StrategyV3`, add it to `other-modules` in `lab/lab.cabal` and to `Variants.hs`. |
-| `lab/results/` | Raw outputs of the main experiment runs. |
-
-Arena flags: `--legs L --seeds N --seed S --hide-aim --variants "a b" --no-pool --focus NAME`. Build with `cd lab && cabal build arena`. A 25-team, 4-leg, 24-seed run takes ~8–10 min on 8 cores.
-
-## 5. Analysis of the game (offline, `lab/payoff.py` and `goalProbability` in Haskell)
-
-The public physics is a zero-sum 18 × 9 matrix game per kick (18 shots = 9 zones × Placed/Power, 9 keeper zones).
-
-Key fact used in the code: save probability = cap · gx(x) · gy(y) · H(y), so
-P(goal | shot, keeper) = P(x on) · P(y on) − cap · E[1on · gx] · E[1on · gy · H]: only **1-D integrals** are needed (midpoint grid of 1200 points on [−6, 6]). Matches the 2-D Python Gauss–Hermite result.
-
-Selected values (goal probability):
-- Best shots vs a uniformly random keeper: CD Power 0.882, CM Power 0.877. Worst: LU/RU Power 0.602.
-- Best keeper vs a uniformly random shooter: stay CM (concedes 0.661 vs ~0.78 for other zones).
-
-**Nash equilibrium (value 0.7822 goals per kick):**
-- Shooter: LD Placed 0.1947, LU Placed 0.1893, RD Placed 0.1947, RU Placed 0.1893, CD Power 0.2319.
-- Keeper: LD 0.0852, LM 0.2331, CM 0.3634, RD 0.0852, RM 0.2331.
-
-Because each kick is a binary outcome and all 10 kicks are played, maximising P(goal) per kick is optimal regardless of score; there is no score-dependent risk trick.
-
-## 6. Final strategy architecture (`Strategy.hs`)
-
-1. **Physics + `payoffTable`** (computed once as a CAF). Physics re-implemented; does not import `Penalty.Physics` (may not be available on the server).
-2. **Nash baseline** `nashShooter` / `nashKeeper` (hard-coded LP solution).
-3. **History replay**:
-   - `keeperEvents`: the opponent's past dives (`oppAllFaced`) with the context the keeper had: kick number, that shooter's earlier shots in the pairing, the shooter's league-wide shots, and its own earlier dives.
-   - `shooterEvents`: the same idea for the opponent's past shots (`oppAllShots`).
-   - Hidden aims: `shotEvidence` turns a ball position into a likelihood over the 9 aims (Gaussian scatter, clamp at y = 0.11 handled with a CDF).
-   - `leagueView`: for kicks the opponent played against US, it rebuilds our exact league history at that moment (matched by leg, kick, ball position, round). For kicks against third teams, the pairing history serves as a proxy.
-4. **Experts** (each returns a distribution over the opponent's next action):
-   - Keeper model: Nash, uniform, echo our last shot, mirrored echo (viewpoint confusion), our zone frequency, mode of our zones (+mirror), best response to our pairing frequency, echo/mode/best-response/soft best-response to our *league-wide* history.
-   - Shooter model: Nash, uniform, win-stay-lose-shift, best response to our dive frequency, best response to our last dive, aim away from our last dive, best response (hard/soft) to our league-wide dives.
-   - `habitExperts` (both roles): own discounted frequency, repeat last, Markov "what follows a similar previous action", "what follows the same result", same kick number (scripted sequences).
-5. **`predictWith`**: Bayesian mixture. Score = log prior + Σ decayᵢ · log p(observed). Every expert is smoothed with a uniform mix. Returns the mixed prediction and the amount of evidence.
-6. **Decision**: softmax of expected goals against the prediction (shooter) or of goals conceded (keeper), mixed with Nash by `nashShare` (Nash weight shrinks as evidence grows).
-
-Final `defaultParams`: smoothing 0.06, decay 0.90, window 120, temperature 0.003 (both roles), Nash floor 0.0, Nash half-life evidence 0.5.
-
-Performance: 25–60 ms per decision even with 20,000-entry histories (`Timing.hs`); the server limit is 1 s. Compiles with `-Wall` and no warnings in `Strategy.hs`. File size about 22 KB.
-
-## 7. Version history and what was tried
-
-| Version | Change | Outcome |
-| --- | --- | --- |
-| V1 (not saved) | Physics + Nash + 10 keeper / 8 shooter experts; smoothing 0.12, decay 0.97, window 300, temp 0.015, Nash floor 0.15, half 8 | 1st in a 16-team league, 2.11 pts/match (next best 1.85). |
-| Param sweep on V1 | Nash floor, temperature, decay, smoothing, half-life | All variants in 1.70–1.82 (noise). Trend: more exploitation (lower floor, colder, faster trust) is slightly better. |
-| V2 (`versions/V2.hs`) | Added `habitExperts` (Markov, result-conditioned, kick-number) via `Act` records; temp 0.008, floor 0.05, half 2 | Big gains vs scripted bots (`sequence` +2.0, `cycle` +2.2 goals/match). |
-| V3 (`versions/V3.hs`) | Added league-wide context (`leagueView`, `kcShooterAll`, `scKeeperAll`) and league-wide/soft best-response experts | Beat V2 head-to-head (+0.46 GD/match); vs `fictitious` improved +1.6 → +2.5. |
-| V4 final | Params only: smoothing 0.06, decay 0.90, window 120, temp 0.003, floor 0, half 0.5 | Solo test (20 teams, 5 legs, 24 seeds, hidden aims): **2.333 pts/match, avg rank 1.04 (1st in 23/24)** vs V3 2.265, rank 1.25. |
-
-Solo test, all candidates (pts/match, avg rank): best/V4 2.333 (1.04), best_temp008 2.304 (1.38), best_floor03 2.281 (1.29), v3 2.265 (1.25), best_decay85 2.249 (1.38).
-
-Final bot vs field (solo run, points/match): nash ≈1.26 (GD −0.11), soft_fictitious 1.93, v2 1.78; all naive bots 2.1–3.0.
-Kit `play` sanity checks (40 matches): 84–27 vs house_random, 100–13 vs house_corners, 110–5 vs house_echo, 59–50 vs self; hidden aims 82–28 vs random. The `bot` stdin protocol was tested and answers correctly.
-
-## 8. Lessons about experiments (important for future tuning)
-
-- **Noise is large.** Per-match points have SD ≈ 1.3. Differences under ~0.05 pts/match between our variants are not meaningful, even with 2,000+ matches, because results also depend on which other adaptive bots are in the league.
-- **Sibling interference:** putting many variants of our own bot in one league makes them exploit each other intransitively (e.g. a variant beating its parent head-to-head while scoring less overall). Use `solo.sh` (one candidate at a time, same seeds) for decisions.
-- **Position bias was checked and ruled out:** two identical copies split head-to-head at −0.006 GD.
-- Weak spots: against a pure Nash player we are about even or slightly negative (−0.06 to −0.1 GD with floor 0), because noisy predictions pull us onto shots outside the Nash support. Against `no_repeat`/`freq`/`soft_fictitious` margins are only +0.2 to +0.6 GD: there is little to exploit there.
-
-## 9. Ideas not yet tried (candidates for next steps)
-
-- Restrict exploitation to the Nash support (or add a small Nash floor) when the Nash expert dominates the posterior, to recover the small loss against Nash-like bots.
-- A "restricted Nash response" (maximise EV against the prediction subject to losing at most ε against best play) instead of softmax plus Nash mixing.
-- Opponent-ID-specific priors are impossible (IDs reset per run), but the *population* of opponents in the current run could serve as a prior for a new opponent (e.g. the average habits seen across `myAllFaced`).
-- Shooter-side echo expert (the opponent copies OUR last shot when it shoots, like `house_echo`): needs cross-role ordering within a kick number, which is ambiguous in the records. Skipped.
-- Server details still unknown: whether opponents' aims are hidden (code handles both), and whether `oppAllFaced` includes the current pairing (assumed yes, as in the kit's `League.hs`).
-- Once real league data exists: download CSV/JSON from "My data" and add opponents that imitate observed classmate behaviour to `Opponents.hs`.
-
-## 10. Quick recipes
-
-```bash
-export PATH=$HOME/.ghcup/bin:$PATH
-cd ~/Downloads/penalty_cmpe499
-cabal build lib:penalty-kit exe:play exe:bot          # compile check (Safe Haskell)
-cabal run -v0 play -- house_random --legs 40 --quiet   # sanity vs house bot
-cd lab && ./sync.sh && cabal build arena               # refresh lab copy of Strategy.hs
-./solo.sh "best v3" 8 3 --legs 5 --hide-aim            # fair comparison of candidates
-$(cabal list-bin timing) 5000                          # decision-time check
-```
+|---|---|
+| `Strategy.hs` | **The only file that is uploaded** |
+| `src/Penalty/*`, `app/*`, `penalty-kit.cabal`, `README.md` | Instructor's kit (game types, RNG, physics, referee, house bots). Don't edit |
+| `lab/` | Local testing only, never uploaded |
+| `lab/Arena.hs` | League simulator, closer to the real format than the kit's |
+| `lab/Variants.hs` | Our own versions in the experiments (new, v4, a_only, near-copies, …) |
+| `lab/results/` | Experiment outputs; `summary_v5.txt` is the latest |
+| `lab/versions/` | Frozen versions (V2, V3, V4_final, V5_b3e103c, H2H_v1, and H2H_v2 = the candidate) |
+| `findings.md` | Real-data findings (runs 56 and 57) with confidence levels |
+| `updates.md` | What changed in `Strategy.hs` after runs 56 and 57; takes effect from run 58 at the earliest |
+| `lab/Replay.hs`, `lab/ReplayVariants.hs`, `lab/replay_all.sh` | Replays real kicks through our versions and scores each decision |
+| `lab/real_run56.txt`, `lab/real_run57.txt`, `lab/tolines.py` | Real kicks in replay format, and the JSON converter |
+| `lab/RealSims.hs` | Imitation bots of the real teams: `realSims` (run 56, arena `--real`), `realSims57` (run 57, the arena default) |
+| `lab/policy_sync.sh` | Copies an old strategy so shootWith/keepWith return the policy |

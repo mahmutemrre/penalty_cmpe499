@@ -2,10 +2,12 @@
 module Variants (variants) where
 
 import Penalty.Match (Bot (..))
+import Penalty.Types (allShots, allZones)
 import qualified StrategyLab as S
 import qualified StrategyV2 as V2
 import qualified StrategyV3 as V3
 import qualified StrategyV4 as V4
+import qualified StrategyV5Old as V5
 
 ours :: String -> S.Params -> Bot
 ours name prm = Bot name (S.shootWith prm) (S.keepWith prm)
@@ -21,6 +23,8 @@ nashFixOnly = S.defaultParams { S.pCheckRate = 0, S.pCheckBias = 50 }
 variants :: [Bot]
 variants =
   [ ours "new" S.defaultParams
+  , Bot "v5" (V5.shootWith V5.defaultParams) (V5.keepWith V5.defaultParams)
+  , Bot "nashref" (\_ g -> S.sampleFrom allShots S.nashShooter g) (\_ g -> S.sampleFrom allZones S.nashKeeper g)
   , v4 "v4" id
   , ours "a_only" nashFixOnly
   , ours "new_rate2" S.defaultParams { S.pCheckRate = 2 }

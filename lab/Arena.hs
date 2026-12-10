@@ -1,6 +1,7 @@
 -- Local league, closer to the real one than the kit's league command:
 -- each pair plays one match per leg and all six histories grow kick by kick
--- Usage: arena [--legs L] [--seeds N] [--hide-aim] [--focus NAME] [--variants "a b"] [--pool "x y"] [--no-pool]
+-- Opponents are the imitations of the real teams in RealSims.hs: run 57 by default, run 56 with --real
+-- Usage: arena [--legs L] [--seeds N] [--hide-aim] [--focus NAME] [--variants "a b"] [--pool "x y"] [--no-pool] [--real]
 module Main (main) where
 
 import Data.List (foldl', sortOn)
@@ -11,7 +12,7 @@ import Penalty.Random
 import Penalty.Types hiding (Row)
 import System.Environment (getArgs)
 import Text.Printf (printf)
-import Opponents (opponentPool)
+import RealSims (realSims, realSims57)
 import Variants (variants)
 
 data K = K
@@ -157,7 +158,8 @@ main = do
       noPool = "--no-pool" `elem` args
       onlyPool = words (strOpt "--pool" "")
       vs = [b | b <- variants, null onlyVariants || botName b `elem` onlyVariants]
-      pool = [b | b <- opponentPool, null onlyPool || botName b `elem` onlyPool]
+      basePool = if "--real" `elem` args then realSims else realSims57
+      pool = [b | b <- basePool, null onlyPool || botName b `elem` onlyPool]
       bots = vs ++ (if noPool then [] else pool)
       focus = strOpt "--focus" (botName (head vs))
       results = [runLeague reveal nLegs s bots | s <- [seed0 .. seed0 + nSeeds - 1]]

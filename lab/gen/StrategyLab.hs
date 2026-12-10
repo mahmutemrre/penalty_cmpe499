@@ -282,6 +282,7 @@ data KeeperCtx = KeeperCtx
   , kcShooterShots :: [Dist]  -- That shooter's shots at this keeper
   , kcShooterAll   :: [Dist]  -- That shooter's shots against everyone
   , kcOwnDives     :: [Act]
+  , kcReactions    :: [(Dist, Dist)]  -- (That shooter's shot zone, the dive right after it)
   , kcVsUs         :: Bool
   }
 
@@ -291,6 +292,7 @@ data ShooterCtx = ShooterCtx
   , scKeeperDives :: [Zone]  -- That keeper's dives against this shooter
   , scKeeperAll   :: [Zone]  -- That keeper's dives against everyone
   , scOwnShots    :: [Act]
+  , scReactions   :: [(Dist, Dist)]  -- (That keeper's dive, the shot right after it)
   , scVsUs        :: Bool
   }
 
@@ -324,39 +326,66 @@ leagueView ourHistory entry = case dropWhile (not . sameKick) ourHistory of
 keeperEvents :: [HistoryEntry] -> [HistoryEntry] -> [(Dist, KeeperCtx)]
 keeperEvents ourShots keeperHistory = events
   where
-    (_, _, events) = foldl' step ([], [], []) (reverse keeperHistory)
-    step (shotsByShooter, ownDives, collected) entry =
+    (_, _, _, events) = foldl' step ([], [], [], []) (reverse keeperHistory)
+    step (shotsByShooter, reactionsByShooter, ownDives, collected) entry =
       let record = observed entry
           shooterId = against entry
           shooterPast = lookupOr [] shooterId shotsByShooter
+          reactionsPast = lookupOr [] shooterId reactionsByShooter
           ourHistoryThen = leagueView ourShots entry
           shooterLeagueShots = maybe shooterPast (shotsIn . take historyLimit) ourHistoryThen  -- Third teams: use the pairing instead
-          context = KeeperCtx (atKick record) shooterPast shooterLeagueShots ownDives (isJust ourHistoryThen)
+          context = KeeperCtx (atKick record) shooterPast shooterLeagueShots ownDives reactionsPast (isJust ourHistoryThen)
           collected' = maybe collected (\act -> (actDist act, context) : collected) (diveAct record)
           shotsByShooter' = case shotEvidence record of
             Just evidence -> insertAssoc shooterId (take historyLimit (evidence : shooterPast)) shotsByShooter
             Nothing       -> shotsByShooter
+          reactionsByShooter' = case (shooterPast, dive record) of
+            (previousShot : _, Just divedZone) ->
+              insertAssoc shooterId (take historyLimit ((zoneMarginal previousShot, zoneHot divedZone) : reactionsPast))
+                          reactionsByShooter
+            _ -> reactionsByShooter
           ownDives' = maybe ownDives (\act -> take historyLimit (act : ownDives)) (diveAct record)
-       in (shotsByShooter', ownDives', collected')
+       in (shotsByShooter', reactionsByShooter', ownDives', collected')
 
 -- Same as keeperEvents but for shots
 shooterEvents :: [HistoryEntry] -> [HistoryEntry] -> [(Dist, ShooterCtx)]
 shooterEvents ourFaced shooterHistory = events
   where
-    (_, _, events) = foldl' step ([], [], []) (reverse shooterHistory)
-    step (divesByKeeper, ownShots, collected) entry =
+    (_, _, _, events) = foldl' step ([], [], [], []) (reverse shooterHistory)
+    step (divesByKeeper, reactionsByKeeper, ownShots, collected) entry =
       let record = observed entry
           keeperId = against entry
           keeperPast = lookupOr [] keeperId divesByKeeper
+          reactionsPast = lookupOr [] keeperId reactionsByKeeper
           ourHistoryThen = leagueView ourFaced entry
           keeperLeagueDives = maybe keeperPast (divesIn . take historyLimit) ourHistoryThen
-          context = ShooterCtx (atKick record) keeperPast keeperLeagueDives ownShots (isJust ourHistoryThen)
+          context = ShooterCtx (atKick record) keeperPast keeperLeagueDives ownShots reactionsPast (isJust ourHistoryThen)
           collected' = maybe collected (\act -> (actDist act, context) : collected) (shotAct record)
           divesByKeeper' = case dive record of
             Just divedZone -> insertAssoc keeperId (take historyLimit (divedZone : keeperPast)) divesByKeeper
             Nothing        -> divesByKeeper
+          reactionsByKeeper' = case (keeperPast, shotEvidence record) of
+            (previousDive : _, Just evidence) ->
+              insertAssoc keeperId (take historyLimit ((zoneHot previousDive, evidence) : reactionsPast)) reactionsByKeeper
+            _ -> reactionsByKeeper
           ownShots' = maybe ownShots (\act -> take historyLimit (act : ownShots)) (shotAct record)
-       in (divesByKeeper', ownShots', collected')
+       in (divesByKeeper', reactionsByKeeper', ownShots', collected')
+
+-- Same reactions as in keeperEvents, for the kick we are about to take
+keeperReactions :: [KickRecord] -> [(Dist, Dist)]
+keeperReactions records =
+  take historyLimit [ (zoneMarginal previousShot, zoneHot divedZone)
+                    | (record, olderRecord) <- zip records (drop 1 records)
+                    , Just previousShot <- [shotEvidence olderRecord]
+                    , Just divedZone <- [dive record] ]
+
+-- Same reactions as in shooterEvents, for the kick we are about to face
+shooterReactions :: [KickRecord] -> [(Dist, Dist)]
+shooterReactions records =
+  take historyLimit [ (zoneHot previousDive, evidence)
+                    | (record, olderRecord) <- zip records (drop 1 records)
+                    , Just previousDive <- [dive olderRecord]
+                    , Just evidence <- [shotEvidence record] ]
 
 shotsIn :: [HistoryEntry] -> [Dist]
 shotsIn entries = [evidence | Just evidence <- map (shotEvidence . observed) entries]
@@ -394,6 +423,7 @@ weightedSum size pseudoCount weightedVectors =
 habitExperts :: Int -> Dist -> (ctx -> Int) -> (ctx -> [Act]) -> [Expert ctx]
 habitExperts size fallback kickOf actsOf =
   [ Expert 2.0 (\ctx -> frequency size pseudoCount (map actDist (actsOf ctx)))
+  , Expert 1.0 (\ctx -> weightedSum size pseudoCount [(1, actDist act) | act <- actsOf ctx])  -- Long memory
   , Expert 0.7 (\ctx -> headOr fallback (map actDist (actsOf ctx)))  -- Repeats last choice
   , Expert 0.7 (\ctx -> following (actsOf ctx) (\lastAct olderAct -> dot (actDist lastAct) (actDist olderAct)))
   , Expert 0.5 (\ctx -> following (actsOf ctx) sameResult)
@@ -409,11 +439,37 @@ habitExperts size fallback kickOf actsOf =
       []          -> fallback
     sameResult firstAct secondAct = if actResult firstAct == actResult secondAct then 1 else 0
 
+-- What it did before right after a kick like our last one
+reactionGuess :: Int -> Dist -> (Dist -> Dist -> Double) -> Maybe Dist -> [(Dist, Dist)] -> Dist
+reactionGuess size fallback similarity latestKick reactions = case latestKick of
+  Just lastKick -> weightedSum size (0.3 / fromIntegral size)
+                     [ (recency * similarity lastKick earlierKick, response)
+                     | (recency, (earlierKick, response)) <- zip (iterate (* 0.97) 1) reactions ]
+  Nothing -> fallback
+
+-- How much of a zone distribution is on the left, centre or right
+columnShare :: Dist -> Column -> Double
+columnShare zoneDist wanted = sum [prob | (zone, prob) <- zip allZones zoneDist, column zone == wanted]
+
+sameSide :: Dist -> Dist -> Double
+sameSide first second = sum [columnShare first side * columnShare second side | side <- [L, C, R]]
+
+-- Dives low on the side of our last shot, or stays if it was central
+sideEcho :: Dist -> Dist
+sideEcho zoneDist = map weightOf allZones
+  where
+    weightOf LD = columnShare zoneDist L
+    weightOf CM = columnShare zoneDist C
+    weightOf RD = columnShare zoneDist R
+    weightOf _  = 0
+
+shotHot :: Shot -> Dist
+shotHot shot = oneHot shotCount (shotIndex shot)
+
 -- Guesses for the opponent keeper
 keeperExperts :: [Expert KeeperCtx]
 keeperExperts =
   [ Expert 3.0 (const nashKeeper)
-  , Expert 1.0 (const (uniformDist zoneCount))
   , Expert 1.0 (\ctx -> headOr nashKeeper (map zoneMarginal (kcShooterShots ctx)))  -- Dives to our last shot
   , Expert 0.5 (\ctx -> headOr nashKeeper (map (mirrorZoneDist . zoneMarginal) (kcShooterShots ctx)))
   , Expert 0.7 (\ctx -> withShots ctx (zoneMarginal . shooterFreq))
@@ -424,8 +480,14 @@ keeperExperts =
   , Expert 0.7 (\ctx -> withAll ctx (argmaxDist . zoneMarginal . leagueFreq))
   , Expert 0.7 (\ctx -> withAll ctx (argmaxDist . map negate . keeperLosses . leagueFreq))
   , Expert 0.7 (\ctx -> withAll ctx (softmax 0.03 . map negate . keeperLosses . leagueFreq))
+  , Expert 0.7 (\ctx -> headOr nashKeeper (map (sideEcho . zoneMarginal) (kcShooterShots ctx)))
+  , Expert 0.7 (\ctx -> reactionGuess zoneCount nashKeeper dot (lastShotZone ctx) (kcReactions ctx))
+  , Expert 0.7 (\ctx -> reactionGuess zoneCount nashKeeper sameSide (lastShotZone ctx) (kcReactions ctx))
+  , Expert 0.7 (\ctx -> withShots ctx (argmaxDist . zoneMarginal . countsOf shotCount . kcShooterShots))
+  , Expert 0.5 (\ctx -> withAll ctx (argmaxDist . zoneMarginal . countsOf shotCount . take 10 . kcShooterAll))
   ] ++ habitExperts zoneCount nashKeeper kcKick kcOwnDives
   where
+    lastShotZone ctx = fmap zoneMarginal (headMaybe (kcShooterShots ctx))
     shooterFreq ctx = frequency shotCount 0.05 (kcShooterShots ctx)
     leagueFreq ctx = countsOf shotCount (kcShooterAll ctx)
     withShots ctx guess = if null (kcShooterShots ctx) then nashKeeper else guess ctx
@@ -435,7 +497,6 @@ keeperExperts =
 shooterExperts :: [Expert ShooterCtx]
 shooterExperts =
   [ Expert 3.0 (const nashShooter)
-  , Expert 1.0 (const (uniformDist shotCount))
   , Expert 0.7 winStayLoseShift
   , Expert 1.0 (\ctx -> withDives ctx (argmaxDist . shotValues . keeperFreq))
   , Expert 0.7 (\ctx -> case scKeeperDives ctx of
@@ -449,8 +510,27 @@ shooterExperts =
   , Expert 0.5 (\ctx -> case scKeeperAll ctx of
                           lastDive : _ -> argmaxDist (shotValues (zoneHot lastDive))
                           []           -> nashShooter)
+  , Expert 0.7 (\ctx -> reactionGuess shotCount nashShooter dot (lastDiveZone ctx) (scReactions ctx))
+  , Expert 0.7 (\ctx -> reactionGuess shotCount nashShooter sameSide (lastDiveZone ctx) (scReactions ctx))
+  , Expert 0.7 (\ctx -> case scKeeperDives ctx of
+                          lastDive : _ -> awaySide lastDive
+                          []           -> nashShooter)
+  , Expert 0.7 (\ctx -> withAll ctx (quietCorner . take 10 . scKeeperAll))
   ] ++ habitExperts shotCount nashShooter scKick scOwnShots
   where
+    lastDiveZone ctx = fmap zoneHot (headMaybe (scKeeperDives ctx))
+    -- Placed shot into the low corner away from the keeper's last dive
+    awaySide lastDive = case column lastDive of
+      L -> shotHot (Shot RD Placed)
+      R -> shotHot (Shot LD Placed)
+      C -> normalise (zipWith (+) (shotHot (Shot LD Placed)) (shotHot (Shot RD Placed)))
+    -- Placed shot into the low corner the keeper went to least lately
+    quietCorner recentDives = argmaxDist (map cornerScore allShots)
+      where
+        timesDived zone = fromIntegral (length (filter (== zone) recentDives))
+        cornerScore (Shot LD Placed) = negate (timesDived LD)
+        cornerScore (Shot RD Placed) = negate (timesDived RD)
+        cornerScore _                = -1000
     keeperFreq ctx = frequency zoneCount 0.3 (map zoneHot (scKeeperDives ctx))
     leagueFreq ctx = countsOf zoneCount (map zoneHot (scKeeperAll ctx))
     withDives ctx guess = if null (scKeeperDives ctx) then nashShooter else guess ctx
@@ -464,6 +544,11 @@ shooterExperts =
 -- Plain counts with +1 smoothing
 countsOf :: Int -> [Dist] -> Dist
 countsOf size choices = weightedSum size 1 [(1, choice) | choice <- choices]
+
+headMaybe :: [a] -> Maybe a
+headMaybe list = case list of
+  first : _ -> Just first
+  []        -> Nothing
 
 headOr :: a -> [a] -> a
 headOr defaultValue list = case list of
@@ -542,29 +627,45 @@ logistic x
   | otherwise = 1 / (1 + exp (negate (max (-50) (min 50 x))))
 
 shootWith :: Params -> State -> Gen -> Shot
-shootWith params state generator = sampleFrom allShots policy generator
+shootWith params state = sampleFrom allShots (shootPolicy params state)
+
+keepWith :: Params -> State -> Gen -> Zone
+keepWith params state = sampleFrom allZones (keepPolicy params state)
+
+-- The opponent is judged only on its kicks against us. In the real league its kicks
+-- against other teams made our forecasts worse, not better
+headToHead :: State -> [KickRecord] -> [HistoryEntry] -> [HistoryEntry]
+headToHead state pairing entries =
+  [entry | entry <- entries, against entry == opponent state || observed entry `elem` pairing]
+
+shootPolicy :: Params -> State -> Dist
+shootPolicy params state =
+  decide params (pTempShoot params) nashShooter shotValues kcVsUs
+         (forecastWith params zoneCount keeperExperts keeperHistory currentCtx)
   where
-    keeperHistory = keeperEvents (myAllShots state) (oppAllFaced state)
+    ourShotsAtThem = headToHead state (myShots state) (myAllShots state)
+    keeperHistory = keeperEvents (myAllShots state) ourShotsAtThem
     currentCtx = KeeperCtx
       { kcKick = kick state
       , kcShooterShots = take historyLimit [evidence | Just evidence <- map shotEvidence (myShots state)]
       , kcShooterAll = shotsIn (take historyLimit (myAllShots state))
-      , kcOwnDives = take historyLimit [act | Just act <- map (diveAct . observed) (oppAllFaced state)]
+      , kcOwnDives = take historyLimit [act | Just act <- map (diveAct . observed) ourShotsAtThem]
+      , kcReactions = keeperReactions (myShots state)
       , kcVsUs = True
       }
-    policy = decide params (pTempShoot params) nashShooter shotValues kcVsUs
-               (forecastWith params zoneCount keeperExperts keeperHistory currentCtx)
 
-keepWith :: Params -> State -> Gen -> Zone
-keepWith params state generator = sampleFrom allZones policy generator
+keepPolicy :: Params -> State -> Dist
+keepPolicy params state =
+  decide params (pTempKeep params) nashKeeper (map negate . keeperLosses) scVsUs
+         (forecastWith params shotCount shooterExperts shooterHistory currentCtx)
   where
-    shooterHistory = shooterEvents (myAllFaced state) (oppAllShots state)
+    theirShotsAtUs = headToHead state (oppShots state) (myAllFaced state)
+    shooterHistory = shooterEvents (myAllFaced state) theirShotsAtUs
     currentCtx = ShooterCtx
       { scKick = kick state
       , scKeeperDives = take historyLimit [divedZone | Just divedZone <- map dive (oppShots state)]
       , scKeeperAll = divesIn (take historyLimit (myAllFaced state))
-      , scOwnShots = take historyLimit [act | Just act <- map (shotAct . observed) (oppAllShots state)]
+      , scOwnShots = take historyLimit [act | Just act <- map (shotAct . observed) theirShotsAtUs]
+      , scReactions = shooterReactions (oppShots state)
       , scVsUs = True
       }
-    policy = decide params (pTempKeep params) nashKeeper (map negate . keeperLosses) scVsUs
-               (forecastWith params shotCount shooterExperts shooterHistory currentCtx)

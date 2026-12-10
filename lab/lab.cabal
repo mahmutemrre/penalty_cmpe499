@@ -6,7 +6,7 @@ build-type:         Simple
 executable arena
     main-is:          Arena.hs
     hs-source-dirs:   ., gen
-    other-modules:    Opponents, Variants, StrategyLab, StrategyV2, StrategyV3, StrategyV4
+    other-modules:    Variants, RealSims, StrategyLab, StrategyV2, StrategyV3, StrategyV4, StrategyV5Old
     build-depends:    base, containers, penalty-kit
     default-language: Haskell2010
     ghc-options:      -O2 -rtsopts
@@ -25,3 +25,11 @@ executable nashcheck
     build-depends:    base, penalty-kit
     default-language: Haskell2010
     ghc-options:      -O1
+
+executable replay
+    main-is:          Replay.hs
+    hs-source-dirs:   ., gen
+    other-modules:    ReplayVariants, PolicyV2, PolicyV3, PolicyV4, PolicyV5, StrategyLab, StrategyPrev
+    build-depends:    base, containers, penalty-kit
+    default-language: Haskell2010
+    ghc-options:      -O2 -rtsopts

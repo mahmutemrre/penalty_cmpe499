@@ -195,7 +195,6 @@ softmax :: Double -> [Double] -> Dist
 softmax temperature scores = normalise [exp ((score - bestScore) / temperature) | score <- scores]
   where bestScore = maximum scores
 
--- Nash mixes solved offline from payoffTable, game value about 0.7867
 nashShooter :: Dist
 nashShooter = normalise [weightOf shot | shot <- allShots]
   where
@@ -326,7 +325,6 @@ leagueView ourHistory entry = case dropWhile (not . sameKick) ourHistory of
           && fixtureRound candidate == fixtureRound entry
 
 -- Walk the keeper's history from oldest to newest and save what it knew at each dive
--- (result is newest first again)
 keeperEvents :: [HistoryEntry] -> [HistoryEntry] -> [(Dist, KeeperCtx)]
 keeperEvents ourShots keeperHistory = events
   where
@@ -489,6 +487,8 @@ keeperExperts =
   , Expert 0.7 (\ctx -> reactionGuess zoneCount nashKeeper sameSide (lastShotZone ctx) (kcReactions ctx))
   , Expert 0.7 (\ctx -> withShots ctx (argmaxDist . zoneMarginal . countsOf shotCount . kcShooterShots))
   , Expert 0.5 (\ctx -> withAll ctx (argmaxDist . zoneMarginal . countsOf shotCount . take 10 . kcShooterAll))
+  , Expert 0.5 (\ctx -> withAll ctx (argmaxDist . map negate . keeperLosses . recentShare 40 . kcShooterAll))
+  , Expert 0.5 (\ctx -> withAll ctx (argmaxDist . map negate . keeperLosses . recentShare 20 . kcShooterAll))
   ] ++ habitExperts zoneCount nashKeeper kcKick kcOwnDives
   where
     lastShotZone ctx = fmap zoneMarginal (headMaybe (kcShooterShots ctx))
@@ -520,6 +520,8 @@ shooterExperts =
                           lastDive : _ -> awaySide lastDive
                           []           -> nashShooter)
   , Expert 0.7 (\ctx -> withAll ctx (quietCorner . take 10 . scKeeperAll))
+  , Expert 0.5 (\ctx -> withAll ctx (argmaxDist . shotValues . recentShare 40 . map zoneHot . scKeeperAll))
+  , Expert 0.5 (\ctx -> withAll ctx (argmaxDist . shotValues . recentShare 20 . map zoneHot . scKeeperAll))
   ] ++ habitExperts shotCount nashShooter scKick scOwnShots
   where
     lastDiveZone ctx = fmap zoneHot (headMaybe (scKeeperDives ctx))
@@ -546,6 +548,10 @@ shooterExperts =
     awayFrom avoidedZone = normalise [if zone == avoidedZone then 0 else 1 | Shot zone _ <- allShots]
 
 -- Plain counts with +1 smoothing
+-- Plain share of each option in our last few choices
+recentShare :: Int -> [Dist] -> Dist
+recentShare size = normalise . foldr1 (zipWith (+)) . take size
+
 countsOf :: Int -> [Dist] -> Dist
 countsOf size choices = weightedSum size 1 [(1, choice) | choice <- choices]
 
@@ -614,8 +620,10 @@ decide :: Params -> Double -> Dist -> (Dist -> [Double]) -> (ctx -> Bool)
 decide params temperature nashDist payoffs wasVsUs (currentForecast, pastForecasts) =
   mixDist exploitShare (exploitPolicy currentForecast) nashDist
   where
+    -- Options outside the Nash mix lose against near-Nash play, so the best reply uses only the others
     exploitPolicy forecast = mixDist (nashShare params (fcEvidence forecast)) nashDist
-                                     (softmax temperature (payoffs (fcPrediction forecast)))
+                                     (normalise (zipWith (\nashWeight prob -> if nashWeight > 0 then prob else 0) nashDist
+                                                (softmax temperature (payoffs (fcPrediction forecast)))))
     expectedPayoff policy opponentAction = dot policy (payoffs opponentAction)  -- Expected value from the table, no luck involved
     stepWeight ctx weight = if wasVsUs ctx then weight * pCheckVsUs params else weight
     advantage = sum [ stepWeight ctx weight * ( expectedPayoff (exploitPolicy forecast) opponentAction
@@ -630,7 +638,6 @@ logistic x
   | isNaN x   = 0
   | otherwise = 1 / (1 + exp (negate (max (-50) (min 50 x))))
 
--- Every team sees all our kicks, so a league-wide mix that drifts from Nash can be punished.
 -- Options we used more than Nash recently get less weight, ones we used less get more
 balance :: Params -> Dist -> [Dist] -> Dist -> Dist
 balance params nashDist recentChoices policy

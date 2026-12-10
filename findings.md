@@ -14,8 +14,8 @@ What the code changes are, and from which run they take effect: `updates.md`.
 | 57 | Initial strategy (unchanged) | 1.38, 12th | Same rules; some teams switched rules | 3.2 |
 | 58 | Updated strategy (H2H_v1 or H2H_v2) | 1.58, 3rd | Top teams moved to near-Nash play | 10 |
 | 59 | Updated strategy | 1.58, **1st** | Near-Nash | 10 |
-| 60 | H2H_v2 | 1.35, second last | Almost all teams near-Nash, punishing our off-Nash overall habits | 11 |
-| 61 (final) | `lab/versions/Final_run61.hs` = current `Strategy.hs`: balance correction, softmax 0.02, check bias −1 | not played yet | | 11.4–11.6 |
+| 60 | H2H_v2 | 1.33, second last | Almost all teams near-Nash, punishing our off-Nash overall habits | 11 |
+| 61 (final) | `lab/versions/Final_run61.hs` = current `Strategy.hs`: balance correction, softmax 0.02, check bias −1, league predictors, Nash-support only, temperature back to 0.003 (12.6) | uploaded late in run 61 | | 11.4–11.6, 12 |
 
 - Runs 58–60 come from `Real_Necmispor_all_runs_run58.json`, `..._run59.json` (identical, runs 56–59) and `..._run60.json` (runs 56–60). Convert with `lab/tolines.py FILE OUT RUN_ID`.
 - Teams change between runs, so the latest run matters most (user, after run 60).
@@ -442,10 +442,11 @@ Points per match in each leg (16–17 matches per leg, so about ±0.3 by chance)
 Source: `Real_Necmispor_all_runs_run60.json` (holds runs 56–60, no standings). Played with H2H_v2 (best likelihood match). Replay file `lab/real_run60.txt`. Per the user, older runs matter little now: the other teams changed. Everything here is from run 60 only.
 
 ### 11.1 Results [REAL]
-- 121-100-121, **1.35 points per match** (run 59: 1.58). Expected from our real choices: 1.41 (binomial model), so luck cost about 0.06.
+- **360 matches, 125-105-130, 1.33 points per match** (run 59: 1.58); goals per kick 0.782 / 0.759. The match against The_Finalists in leg 20 round 4 (all our answers invalid) counts as a 0-1 loss; without it: 359 matches, 125-105-129, 1.34. Expected from our real choices: 1.41 (binomial model), so luck cost about 0.07.
+- (Corrected 2026-12-10: an earlier version of this section said 121-100-121 / 1.35, computed from a partly converted file.)
 - Bozova_SK is broken (keeper always CU, shooter always CM placed): everyone beats it, we went 19-0.
 - **11 invalid kicks**: all 10 kicks of leg 20 round 4 against The_Finalists (both teams failed there, so most likely a server problem), plus one of our shots in leg 19 round 19 against EG_FC. `tolines.py` now skips invalid kicks.
-- Worst: Sweet_Bounza 4-4-11, Lightning_Praise 3-8-8, Catspor 4-7-8, 03af 5-4-10.
+- Worst: 03af 5-4-11, Catspor 4-7-9, Sweet_Bounza 5-4-11 (0.95 points per match each), Lightning_Praise 4-8-8, Banana 5-6-9.
 
 ### 11.2 What the other teams do [REAL] (confidence: high)
 - **Almost every team now plays close to the Nash mixes**: keeper CM 30–37%, LM/RM 16–32%; shots spread over CD Power and the four corners at ~15–25% each (`analysis/rules.py`). The old readable rules (side copy, copy last shot, our most common zone) are gone (hit rates at chance).
@@ -486,3 +487,54 @@ The difference between balance 3 and the final version is within the simulation'
 1. Our league-wide mix (`analysis/ourmix.py`): the best fixed answer against us should be close to 0.787 in both roles.
 2. `analysis/readus.py`: the average pairing loss should move from −0.01 towards 0.
 3. Points against the near-Nash teams, and whether any team switches back to a readable rule.
+
+---
+
+## 12. Preparing for run 61: other teams optimise against run 60
+
+The user's framing (2026-12-10): run 60 is the only real truth, and every team will optimise its code against run 60. Older runs and our own simulations are not reliable. The question is therefore what holds up when teams push harder on what paid off for them in run 60.
+
+### 12.1 What teams can and cannot do [reasoning]
+- Opponent IDs are anonymous and change every run, so no team can target us by name. They can only run generic rules on our history (league-wide and head-to-head).
+- Run 60 shows which generic rules they used against us (`analysis/rules60.py`, `analysis/leaguereply.py`; percentage points above chance):
+  - **Best answer to our league-wide mix**: Canolar, Equilibrium, Galatasaray, ESA, PanTeam keepers; Equilibrium, Diva_FC, Banana, EG_FC, The_Finalists shooters (+5 to +9).
+  - **Copy, or dive to the side of, our last shot** (league-wide or head-to-head): The_Finalists (+15 / +19), Catspor (+13), 03af (+12), Equilibrium, Galatasaray.
+  - **Best answer to our head-to-head history**: EG_FC (+14), pure_luck (+14), Panenka (+12 to +16).
+  - Banana, Lightning_Praise: nothing above chance (plain near-Nash).
+- If these teams optimise, the obvious move is to lean harder on these rules. Every one of them is predictable to us, because they only use our own history, which we know exactly.
+
+### 12.2 Test: run 60 with the opponents pushing harder [REPLAY on modified real data]
+- `analysis/counterfactual.py`: in a share of the kicks, each opponent's real run-60 choice is replaced by the best answer to our last 40 league choices; everything else stays real.
+- Expected points per match (binomial model):
+
+| Version | Run 60 as played | Teams answer our mix in 15% | in 30% |
+|---|---|---|---|
+| Plain Nash mix | 1.411 | 1.406 | 1.398 |
+| Final file before this step | 1.495 | 1.677 | 1.832 |
+| **+ league predictors + Nash-support only (new final)** | **1.499** | **1.686** | **1.856** |
+
+- Reading: teams that lean harder on answering our league mix become exploitable, and both versions exploit them; the new one slightly more. Caveat: the modified data uses exactly the rule the new predictors look for, so the 15%/30% columns flatter them. The honest claim is "costs nothing on real run 60, helps if teams move that way".
+
+### 12.3 Changes kept
+1. **League predictors**: "the opponent best-answers our last 40 / last 20 league choices", in both roles (the old ones used 60 kicks with smoothing). Run 60 as played: 1.494 vs 1.495 alone, neutral.
+2. **Nash-support only**: the best reply to the forecast uses only options the Nash mix uses. Against near-Nash opponents any other option loses value. Run 60: 1.500 vs 1.495, better in both roles.
+- Together: 1.499 on run 60 as played.
+
+### 12.4 Tried and dropped
+- "Side of our last league shot" keeper predictor: no change (1.499); already covered by the head-to-head side-echo predictor.
+- Settings around the new final (run 60 / teams answer our mix in 30%): balance 2: 1.487 / 1.803; balance 4: 1.502 / 1.884 (marginally better, but at that strength our next choice becomes predictable, so 3 stays); softmax 0.01: 1.490 / 1.850; 0.03: 1.501 / 1.854; check bias 0: 1.499 / 1.858; −2: 1.499 / 1.853. The chosen settings are at or near the top.
+- Reverting the softmax temperature to the old 0.003 on the final file (run 60 / teams answer our mix in 30%): both roles 1.470 / 1.828, shooting only 1.478 / 1.858, keeping only 1.491 / 1.826, against 1.499 / 1.856 for 0.02. Kept at 0.02.
+- Is the warm softmax redundant with the balance step? No: on run 60 as played the two gains add up. Balance 3 + 0.02: 1.499; balance 3 + 0.003: 1.470; no balance + 0.02: 1.445; no balance + 0.003: 1.411. A stronger balance with the old temperature does not replace it (balance 4: 1.479, balance 5: 1.482), although it scores higher with teams answering our mix in 30% (1.861, 1.883 vs 1.856), because those modified opponents do not read the balance step itself. Balance fixes our overall mix over 40 league kicks; the temperature stops each single decision from betting on forecast differences that are only noise.
+- Does the warm softmax cost anything in leagues where the cold bot did well? Final file on runs 58 / 59 / 60: temperature 0.02: 1.503 / 1.496 / 1.499; 0.01: 1.504 / 1.501 / 1.490; 0.003: 1.490 / 1.499 / 1.470. 0.01 and 0.02 are tied over the three runs, 0.003 is the worst. Note: the bot that played run 60 had 0.003, so 0.02 has not played yet.
+
+### 12.5 The final file
+- `Strategy.hs` = `lab/versions/Final_run61.hs` (updated); the version before this step is `lab/versions/Final_run61_before_lbr.hs`.
+- 31.6 KB, Safe Haskell without warnings, about 20 ms per decision.
+- **Upload timeline (2026-12-10, local time):** run-60 results downloaded 21:21 (run 60 was over and was played with H2H_v2, temperature 0.003); balance step added 21:38; temperature 0.02 and check bias −1 at 21:45; **user uploaded the bot at 21:53**, so the uploaded bot has balance + 0.02 + bias −1 (same behaviour as `Final_run61_before_lbr.hs`, which differs only in comments) and has not played a run yet. The league predictors and Nash-support-only step (23:24) are not in that upload; they need a new upload of `Strategy.hs`.
+
+### 12.6 Run 61 in progress, and the temperature revert (2026-12-10)
+- [REAL, partial] Live table after about 250 matches (bot uploaded at 21:53: balance 3, temperature 0.02, bias −1, without the 23:24 changes): Real_Necmispor **19th of 21**, 85-71-95, 326 points (1.30 per match), goals 961 for / 980 against. Scored 76.6% (most teams 78–80%), saved 17.6% (mid-table). Leaders: Banana 367, Equilibrium 365, Yuzuk_Kardesligi / Sweet_Bounza / Panenka 362. New team Canakkale_SK is very weak (202 points).
+- Reading: shooting is the weak role, 961 goals in about 1,255 kicks against about 988 for the Nash value 0.787 (about −1.8 standard errors). Goal difference −19 is within about one standard deviation of luck for two Nash players. The cold bot was also near the bottom in run 60, so the table does not single out the temperature.
+- [REPLAY] On run 60 the uploaded bot shoots 0.801 per kick, its 0.003 version 0.797; expected points 1.495 vs 1.471. No sign of a leak to shots outside the Nash mix (Nash-support-only adds only +0.001 in shooting).
+- **Decision (user, deadline before run-61 data):** temperature back to 0.003 in both roles. Everything else stays: balance 3, check bias −1, league predictors, Nash-support only. Replay cost about −0.03 points per match on run 60, small next to the luck in one run.
+- Files: `Strategy.hs` = `lab/versions/Final_run61.hs` (0.003); the warm version is `lab/versions/Final_run61_t0.02.hs`; a 0.01 version is `lab/versions/Final_run61_t0.01.hs`.

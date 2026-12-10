@@ -1,0 +1,347 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[margin=2cm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{booktabs}
+\usepackage{listings}
+\usepackage{xcolor}
+\usepackage{hyperref}
+\usepackage[compact]{titlesec}
+\titlespacing*{\paragraph}{0pt}{0.8ex plus 0.2ex}{0.6em}
+
+\lstset{
+  language=Haskell,
+  basicstyle=\small\ttfamily,
+  columns=fullflexible,
+  breaklines=true,
+  frame=single,
+  framerule=0.3pt,
+  aboveskip=4pt,
+  belowskip=4pt
+}
+
+\title{Penalty Shootout League: Strategy Report}
+\author{%
+  Team: Real\_Necmispor\\
+  Akın Tuna Sakallı, 2022400012 \quad Mahmut Emre Boğa, 2022400126\\
+  CMPE499 Functional Programming, Fall 2026--2027}
+\date{\vspace{-2em}}
+
+\begin{document}
+\maketitle
+
+%======================================================================
+\section{Introduction}
+%======================================================================
+
+In this assignment we wrote a Haskell bot that plays both sides of a penalty
+kick. We started from the physics model to see which shots are actually
+good, and then added a part that reads the opponent's history. Our first
+version did well in our own simulations but finished only 12th in the real
+league. Using the downloaded match data we changed how the bot reads the
+history, and it finished 3rd and then 1st. In run 60 the league changed
+again and we fell to second last, which led to the final version described
+here.
+
+%======================================================================
+\section{Understanding the game}
+\label{sec:game}
+%======================================================================
+
+Since the physics model is public, we calculated the chance of a goal for
+all 162 pairs of shot (18 options) and keeper zone (9 options), averaging
+over the random ball positions. The save formula is a horizontal factor
+times a vertical factor, so two one dimensional averages are enough. We checked the
+Haskell table against a Monte Carlo simulation of the referee formulas, and
+the two agree within 0.001.
+
+Some results were surprising for us. Against a random keeper, Power to the
+bottom centre or the middle is best (around 0.88 goals per kick) and Power
+to a top corner is worst (around 0.59), because it often goes over or wide.
+Corners work better with Placed shots. For the goalkeeper, staying in the
+middle is the best single choice against a random shooter. It concedes 0.66
+goals per kick, while any other zone concedes between 0.76 and 0.80.
+
+A goal for one side is a loss for the other, so the game is zero-sum, and in
+such a game each side has a random mix that the opponent cannot beat on
+average. This is the Nash equilibrium (Table~\ref{tab:nash}), which we
+solved on the exact table. With this mix the shooter scores
+at least 0.787 goals per kick whatever the keeper does. The keeper never
+goes to the upper zones, because when it stays in the middle it can already
+reach high balls quite well.
+
+\begin{table}[h]
+  \centering
+  \begin{tabular}{lr@{\hspace{3em}}lr}
+    \toprule
+    \multicolumn{2}{c}{Shooter} & \multicolumn{2}{c}{Goalkeeper} \\
+    \midrule
+    \texttt{LD}, \texttt{RD} Placed & 19.4\% each & \texttt{CM} (stay) & 35.6\% \\
+    \texttt{LU}, \texttt{RU} Placed & 19.0\% each & \texttt{LM}, \texttt{RM} & 21.9\% each \\
+    \texttt{CD} Power               & 23.3\%      & \texttt{LD}, \texttt{RD} & 10.4\% each \\
+    \bottomrule
+  \end{tabular}
+  \caption{Nash mix for both sides. Options not in the table are never played.}
+  \label{tab:nash}
+\end{table}
+
+All ten kicks of a match are always played, so the shot with the higher goal
+chance is always the better choice, and our bot ignores the score.
+
+%======================================================================
+\section{Our strategy}
+\label{sec:method}
+%======================================================================
+
+Every decision, in both roles, has the same four steps. First the bot makes
+a forecast, a probability for each thing the opponent could do on this kick.
+Then it uses the goal chance table to find the best answers to this
+forecast. Third, it decides how much to trust the forecast and mixes the
+answer with the Nash mix. Last, it corrects the result so that our overall
+mix in the league stays close to Nash. The bot then draws one option at
+random from the final probabilities.
+
+\subsection{How the shooter decides}
+
+When we shoot, the forecast is about the opponent's keeper, so it is a
+probability for each of the 9 zones. For each of our 18 shots we multiply
+its row of the table with this forecast and get the expected goals of that
+shot. Most of the probability goes to the shots with the highest values, but
+shots that are only a little behind also get a fair share, so our choices
+are hard to read. Only the five shots of the Nash mix can be chosen here:
+against near-Nash opponents the other shots lose value, so the bot never
+plays them.
+
+Zone and shot type are chosen together, because the table already contains
+both. For example, if the forecast says the keeper will stay in the middle,
+a Placed shot to a low corner is best (0.94 goals per kick against a keeper
+in \texttt{CM}). If the forecast says the keeper will dive to the low
+corners, Power to the bottom centre becomes the best shot. Power is harder
+to save but misses more, and the table weighs both for us.
+
+\subsection{How the goalkeeper decides}
+
+When we keep, the forecast is about the opponent's shot, so it has 18
+probabilities. For each keeper zone the bot calculates the expected goals it
+would concede against this forecast, and the zones that concede least get
+most of the probability. As in shooting, only the five zones of the Nash mix
+can be chosen. If the server hides the shooter's aim, we use the scatter
+model backwards: for every possible aim we calculate how likely it is to
+produce the observed ball position.
+
+\subsection{How history is used}
+
+The forecast comes from about twenty small predictors for each role. Some
+are rules we expected classmates to write, like copying our last shot.
+Others look at the opponent's own habits, such as repeating its last choice.
+After our first real runs we added the rules we actually saw in the data,
+for example a keeper that dives low to the side of our last shot, and a
+``reaction table'' that remembers what this opponent did right after we did
+something similar. Of the opponent's kicks, only those against us are
+used. A few predictors also look at our own recent kicks against all teams,
+because every opponent can see those, for example ``the zone we shot most
+in our last 10 league kicks''.
+
+To combine them, the bot goes over the opponent's past decisions and checks
+how much probability each predictor gave to what really happened. A
+predictor that guessed well gets a high weight, and one that guessed badly
+loses its weight quickly. Newer decisions count more than old ones (each
+step back is multiplied by 0.9). One predictor always says ``the opponent
+plays the Nash mix'' and has the largest starting weight, so with no data
+the bot simply plays the Nash mix.
+
+\subsection{How much to trust the forecast}
+
+Being wrong is expensive, so the bot leans towards the Nash mix by default.
+Before every decision it goes back over the opponent's last 60 decisions and
+asks: if we had trusted our forecast at that moment, would we have done
+better than with the plain Nash mix? Most of the weight stays on the Nash
+mix, and the bot moves towards the forecast only when the answer is clearly
+yes. In this way an opponent with no real habit cannot pull the bot away
+from the safe mix.
+
+\subsection{Keeping our own mix close to Nash}
+
+The last step looks at our own history instead. Every team sees all of our
+kicks, so even if each single choice is good, our overall mix can drift away
+from Nash, and a team that answers our overall habits can use this. The bot
+compares our last 40 choices in the league with the Nash mix. Options we
+used more than Nash get less weight now, and options we used less get more.
+Each decision is only pushed a bit, but over many kicks our overall mix
+stays close to Nash.
+
+%======================================================================
+\section{Functional programming and pure randomness}
+\label{sec:fp}
+%======================================================================
+
+The bot is written only with pure functions. \texttt{shoot} and
+\texttt{keep} receive the state and a generator and return a decision.
+There is no \texttt{IO}, nothing is mutable, and the file compiles under
+Safe Haskell. Since the same state and generator always give the same
+answer, we could repeat any experiment exactly.
+
+A probability distribution is just a list
+of doubles (\texttt{type Dist = [Double]}) with one entry per zone or per
+shot, and the tuning numbers are kept together in a record called
+\texttt{Params}, so our test programs can try new settings without changing
+the strategy. The goal chance table is one nested list comprehension over
+\texttt{allShots} and \texttt{allZones}, and as a top-level value it is
+computed once and then shared by all decisions.
+
+A predictor is a record with a starting weight and a function from the
+situation to a forecast, \texttt{Expert \{ expertPrior :: Double,
+expertGuess :: ctx -> Dist \}}. All predictors of one role are kept in a
+list and the same scoring code runs over all of them, so a new idea is just
+one more element in that list.
+
+Most of the work is done by small list functions. The scores of all past
+decisions are built in one pass with \texttt{scanr}, which the safety check reuses. Adding up
+distributions is a fold with \texttt{zipWith (+)}, the balance step is one
+\texttt{zipWith3} over the Nash mix, our recent mix and the policy, and
+recency weights come from an infinite list made with \texttt{iterate}.
+Missing \texttt{Maybe} fields in the history are dropped with patterns
+inside comprehensions, for example
+\texttt{[divedZone | Just divedZone <- map dive (oppShots state)]}, and
+several predictors are written as \texttt{case} expressions with patterns,
+for example win-stay lose-shift matches \texttt{Act \_ lastShot Goal : \_}
+to see if the last shot was a goal.
+
+A crash loses the decision, so we never use \texttt{head} on a list that can
+be empty (\texttt{headOr} takes a default value instead).
+
+For randomness we use only the generator that the game gives us. The bot
+computes a probability for each option and draws once with the kit's
+\texttt{weighted} function, so we never have to pass a new generator from
+one function to another:
+\begin{lstlisting}
+sampleFrom options dist generator = fst (weighted (zip options dist) generator)
+\end{lstlisting}
+
+%======================================================================
+\section{Experiments}
+\label{sec:exp}
+%======================================================================
+
+\paragraph{Our own simulator.} Before the league we wrote a round robin
+league simulator (\texttt{lab/Arena.hs}) with the three house bots and
+fifteen practice bots of our own (copying our last shot, following our
+habits, fixed habits, the Nash mix), testing one version of our bot at a
+time. Our main test had 20 teams, 5 legs and seeds 1 to 24 (one league per
+seed, 2,280 matches for our bot), with the opponents' aims hidden. A version
+close to our first one won 23 of 24 leagues, which turned out to be much
+too optimistic.
+
+\begin{table}[h]
+  \centering
+  \small
+  \begin{tabular}{llcccc}
+    \toprule
+    Run & Version & Won, drawn, lost & Points per match & Goals per kick, for / against & Position \\
+    \midrule
+    56 & first   & 106, 97, 117  & 1.30 & 0.766 / 0.774 & unknown \\
+    57 & first   & 126, 91, 123  & 1.38 & 0.784 / 0.771 & 12th \\
+    58 & second  & 149, 90, 101  & 1.58 & 0.796 / 0.762 & 3rd \\
+    59 & second  & 146, 100, 94  & 1.58 & 0.825 / 0.771 & 1st \\
+    60 & second  & 125, 105, 130 & 1.33 & 0.782 / 0.759 & second last \\
+    \bottomrule
+  \end{tabular}
+  \caption{Our real league results from the ``My data'' downloads (320 matches
+           in run 56, 340 in runs 57 to 59, 360 in run 60). One run 60 match with
+           invalid answers from both teams (probably a server problem) counts as
+           a 0--1 loss; without it, 1.34 points per match. The server's seeds are
+           unknown, so we report all matches of each run.}
+  \label{tab:runs}
+\end{table}
+
+\paragraph{First real runs.} The real league gave a different picture
+(Table~\ref{tab:runs}). In runs 56
+and 57 our first version scored and conceded between 0.77 and 0.78 goals per
+kick, which is about the Nash value, so all the predictors gained nothing.
+In the downloaded data our shooter repeated its last zone in about 35\% of
+the kicks against the same opponent, and our keeper stayed in the middle in
+about half of the kicks. Most top teams used simple rules that punish this,
+for example a keeper that copies our last shot (71\% of the time for one
+team) or dives low to its side (88\% for another).
+
+\paragraph{Replaying real kicks.} Our replay tool (\texttt{lab/Replay.hs})
+goes through all real kicks of a run, rebuilds the state our bot had at each
+moment, and scores what a given version would have chosen with the goal
+chance table against what the opponent really did. It needs no seed, since
+it only uses the real kicks in their real order (1,600 kicks in each role in
+run 56). Given only the kicks between us
+and each opponent, the code of our first version would have scored 0.832
+goals per kick in run 56 instead of the real 0.771, so the league-wide data
+hurt it. We built the second version from run 56 and checked it on run 57,
+which we had not used, and the gain there was even a little larger. In
+simulated leagues against simple imitations of the real teams
+(\texttt{lab/RealSims.hs}, 30 leagues of 20 legs for each version, seeds 1
+to 30) it won all leagues, but since the imitations come from the same data
+we used this only as a second check.
+
+\paragraph{What happened in run 60.} The second version gave us 1.58 points
+per match in runs 58 and 59, less than the replay predicted (about 1.8),
+because the top teams had already moved towards Nash play. Then in run 60 we
+fell from 1st to 18th of 19 teams with almost the same code. Turning our
+real choices into expected points showed that luck played a part in both
+directions: run 59 was worth about 1.47 points per match, not 1.58, and run
+60 about 1.41, not 1.34 (both without the failed match). But without a
+broken bot in run 60 that everybody beat, our expected points fell from 1.49
+in run 59 to 1.32, below the 1.35 that two Nash players would get against
+each other. So something real had changed.
+
+In the downloaded kicks the opponents' old rules, like copying our last
+shot, were gone, and almost everyone played close to the Nash mix. But some
+of them now answered our overall habits, for example by diving to the best
+answer against our last 40 shots in the league. And we had such a habit: in
+run 60 we shot \texttt{CD} Power 28\% of the time (Nash: 23\%) and the upper
+corners only 23\% (Nash: 38\%). In run 59 it was even stronger, but nobody
+used it then. The effect was small, about 0.01 goals per kick, but against
+near-Nash teams there was nothing left to make up for it. In the run 60
+replay our second version got 1.399 expected points per match, a little
+below the plain Nash mix (1.411).
+
+\paragraph{The final version.} Here we added the balance
+step, spread the choices more and
+made the bot lean towards Nash. On the run 60 replay this gives 1.495
+expected points per match. We did not take the strongest balance, because a
+very strong correction could become a pattern itself. We also played 15
+simulated leagues of 20 legs against imitations of the run 60 teams that
+answer our overall habits three times more often than the real ones. There
+the final version got 1.500 points per match and an average rank of 3.5 of
+19, while the run 60 version got 1.490 and 5.3 (a version with only the
+balance step got 1.515, which is within the noise).
+
+In a last step we added predictors for an opponent that answers our last 40
+or last 20 league choices, and limited the best reply to the options of the
+Nash mix. This gives 1.499 on the run 60 replay. In a replay of run 60
+where 30\% of the opponents' choices were replaced by the best answer to
+our last 40 league choices, this step raised our expected points from 1.832
+to 1.856 (Nash mix: 1.398). These changed kicks follow exactly the rule the
+new predictors look for, so this only shows that the step costs nothing on
+real kicks and helps if teams move that way. We did not repeat the
+simulated leagues for this step.
+
+\paragraph{What we learned.} The simulator we wrote was too kind, and only
+real data showed the real problems. More data is not always better, as the
+opponents' kicks against other teams showed. Structural changes helped a
+lot, while tuning numbers rarely did. And because the league kept changing,
+being hard to read overall turned out to be as important as reading the
+others.
+
+%======================================================================
+\section{Limitations}
+\label{sec:limits}
+%======================================================================
+
+The final version has not played a real run yet. Its numbers come from
+replays of run 60 and from simulations, and a replay cannot show how
+opponents react to our different choices. Against near-Nash opponents there
+is very little to win, and the bot can still lose a little when it bets on
+noise after only a few kicks. The downloads contain only our own matches,
+and teams keep changing their rules between runs, which no test can
+predict. Learning each opponent again in every run and keeping our own mix
+close to Nash is the best defence we found.
+
+\end{document}
+

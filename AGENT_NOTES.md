@@ -7,7 +7,7 @@ Last updated: 2026-12-10.
 
 ## 0. Real league data (runs 56–60)
 
-**Run 60** (H2H_v2): 1.35 points per match, second last. The league moved to near-Nash play that punishes off-Nash overall habits. Fix for the final run 61: `balance` (`pBalance = 3`), softmax temperature 0.02, check bias −1 (`lab/versions/Final_run61.hs`), not played yet. See `findings.md` section 11 and `updates.md` change 4. The user said older runs matter little now; focus on the latest run.
+**Run 60** (H2H_v2): 1.33 points per match, second last. The league moved to near-Nash play that punishes off-Nash overall habits. Fix for the final run 61: `balance` (`pBalance = 3`), softmax temperature 0.02, check bias −1, league predictors (last 40/20), Nash-support only, temperature back to 0.003 after the run-61 live table (`lab/versions/Final_run61.hs`, findings 12.6). Teams optimise against run 60; see `findings.md` section 12. See `findings.md` section 11 and `updates.md` change 4. The user said older runs matter little now; focus on the latest run.
 
 **Runs 58 and 59 played the updated strategy** (user, 2026-12-10): 3rd and **1st**, 1.58 points per match each (initial strategy: 1.30, 1.38). The top teams switched to near-Nash play, so little room is left; see `findings.md` section 10. Exact file (H2H_v1 or H2H_v2) not yet confirmed.
 
@@ -55,7 +55,7 @@ labelling results that way. Code changes and when they take effect: **`updates.m
 - **The current assignment text** is `PenaltyLeague_Project.pdf` (updated version, 2026-12-10).
   Compared with the first version, the "Academic integrity and permitted AI use" section was removed.
   It still says the code must be "your own work" / "original", and the **report must be written by
-  the students without AI-generated text**. Do not write report prose.
+  the students without AI-generated text**. **Update (user, 2026-12-10): the professor allowed AI-generated text in the report by email**; targeted edits to `report.tex` on request are fine.
 - The user asked to rewrite comments so the code "looks less AI-written" / avoids AI-detection patterns.
   **That part was declined** (it would mean disguising authorship). Readability and style requests are fine.
 - **Never upload or publish** anything. The user uploads `Strategy.hs` themselves.

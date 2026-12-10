@@ -26,6 +26,7 @@ replayVariants =
   , ("v5", \st -> V5.shootWith V5.defaultParams st (mkGen 1), \st -> V5.keepWith V5.defaultParams st (mkGen 1))
   , ours "new" S.defaultParams
   , ("prev", P.shootPolicy P.defaultParams, P.keepPolicy P.defaultParams)
+  , ("prev_t003", P.shootPolicy P.defaultParams { P.pTempShoot = 0.003, P.pTempKeep = 0.003 }, P.keepPolicy P.defaultParams { P.pTempShoot = 0.003, P.pTempKeep = 0.003 })
   , ours "bal05" d { S.pBalance = 0.5 }
   , ours "bal1" d { S.pBalance = 1 }
   , ours "bal2" d { S.pBalance = 2 }
@@ -62,6 +63,13 @@ replayVariants =
   , ours "dec90" d { S.pCheckDecay = 0.90 }
   , ours "floor2" d { S.pNashFloor = 0.2 }
   , ours "t01" d { S.pTempShoot = 0.01, S.pTempKeep = 0.01 }
+  , ours "t003" d { S.pTempShoot = 0.003, S.pTempKeep = 0.003 }
+  , ours "t003s" d { S.pTempShoot = 0.003 }
+  , ours "t003k" d { S.pTempKeep = 0.003 }
+  , ours "nb" d { S.pBalance = 0 }
+  , ours "nb_t003" d { S.pBalance = 0, S.pTempShoot = 0.003, S.pTempKeep = 0.003 }
+  , ours "b4_t003" d { S.pBalance = 4, S.pTempShoot = 0.003, S.pTempKeep = 0.003 }
+  , ours "b5_t003" d { S.pBalance = 5, S.pTempShoot = 0.003, S.pTempKeep = 0.003 }
   , ours "dec95" d { S.pDecay = 0.95 }
   ]
   where

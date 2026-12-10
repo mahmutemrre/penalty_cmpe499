@@ -2,14 +2,14 @@
 
 Last updated: 2026-12-10. The evidence behind each change is in `findings.md`.
 
-> **Current status (2026-12-10): the final file for run 61 (the last run) is the current `Strategy.hs` = `lab/versions/Final_run61.hs`.** It has changes 1–4 below. Change 4 was made after run 60 and has not played yet.
+> **Current status (2026-12-10): the final file for run 61 (the last run) is the current `Strategy.hs` = `lab/versions/Final_run61.hs`.** It has changes 1–6 below. Change 4 (with temperature 0.02) played part of run 61; change 6 sets the temperature back to 0.003.
 >
 > | Run | File | Changes in it | Result |
 > |---|---|---|---|
 > | 56, 57 | Initial strategy (V5) | none | 1.30, 1.38 points per match |
 > | 58, 59 | Updated strategy (H2H_v1 or H2H_v2) | 1, 2 (and 3 if H2H_v2) | 1.58 and 1.58; 3rd and **1st** |
-> | 60 | H2H_v2 | 1, 2, 3 | 1.35, second last (league became near-Nash) |
-> | 61 | Final_run61 | 1, 2, 3, 4 | not played yet |
+> | 60 | H2H_v2 | 1, 2, 3 | 1.33, second last (league became near-Nash) |
+> | 61 | Final_run61 | 1–5 | not played yet |
 >
 > Earlier status: **changes 1–3 played in runs 58 and 59** (user). Run 58: 3rd; run 59: **1st**; 1.58 points per match in both, up from 1.30 and 1.38. Details: `findings.md` section 10.
 >
@@ -95,6 +95,21 @@ The strategy forecasts each opponent with a weighted mix of simple predictors. A
 - [REPLAY, run 60]: 1.399 → 1.458 expected points per match. Not simulated, not played yet. Details: `findings.md` section 11.
 - Same date, final settings for run 61: softmax temperature 0.003 → 0.02 and check bias 1.5 → −1 (spread choices more, lean towards Nash unless exploiting is proven). Run-60 replay: 1.458 → 1.495 expected points per match. `findings.md` 11.5.
 - Frozen copies: `lab/versions/H2H_v3_balance.hs` (balance only), `lab/versions/Final_run61.hs` (final, = `Strategy.hs`).
+
+## Change 5: ready for teams that optimise against run 60 (2026-12-10) — takes effect from run 61
+
+- Teams cannot target us by name; they can only lean harder on generic rules that read our history. Run 60 shows which ones they used (`findings.md` 12.1). All of them are predictable to us.
+- New predictors: "the opponent best-answers our last 40 / last 20 league choices", in both roles.
+- The best reply now uses only options the Nash mix uses; the others lose against near-Nash play.
+- [REPLAY]: run 60 as played 1.495 → 1.499 expected points per match; with the opponents answering our league mix in 30% of kicks, 1.832 → 1.856. Details: `findings.md` section 12.
+- Frozen copy: `lab/versions/Final_run61.hs` (updated); the previous final is `lab/versions/Final_run61_before_lbr.hs`.
+
+## Change 6: softmax temperature back to 0.003 (2026-12-10, during run 61)
+
+- The bot uploaded at 21:53 (with temperature 0.02) was 19th of 21 in the live run-61 table, with weak shooting (76.6% scored).
+- The user decided to go back to 0.003 before the deadline, without run-61 data. The replay on run 60 still prefers 0.02 slightly (1.499 vs 1.470), so this is a judgement call on the live table, not a replay result.
+- Kept from changes 4 and 5: balance 3, check bias −1, league predictors, Nash-support only.
+- Warm version saved as `lab/versions/Final_run61_t0.02.hs`. Details: `findings.md` 12.6.
 
 ## What did not change
 

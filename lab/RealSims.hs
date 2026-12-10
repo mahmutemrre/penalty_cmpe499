@@ -1,7 +1,7 @@
 -- Imitations of the 16 real teams of league run 56, fitted from Real_Necmispor_all_runs_run56.json
 -- Each bot follows a few simple rules with fixed probabilities and otherwise
 -- samples its observed zone mix. Lab only
-module RealSims (realSims, realSims57) where
+module RealSims (realSims, realSims57, realSims60, realSims60x3) where
 
 import Data.List (maximumBy)
 import Data.Ord (comparing)
@@ -11,7 +11,7 @@ import Penalty.Types
 import qualified StrategyLab as S
 
 data KeeperRule = Echo | SideEcho | ModePair | ModeLeague10 | RepeatOwn | BestReplyLeague40
-data ShooterRule = QuietCorner | AwaySide | RepeatOwnShot | BestReplyPair
+data ShooterRule = QuietCorner | AwaySide | RepeatOwnShot | BestReplyPair | BestReplyLeagueDives40
 
 zoneOf :: KickRecord -> Maybe Zone
 zoneOf r = case aimed r of
@@ -65,6 +65,11 @@ shooterRule rule st g = case rule of
     _ -> Nothing
   BestReplyPair ->
     let dives = [d | Just d <- map dive (myShots st)]
+        freq = S.normalise [fromIntegral (length (filter (== z) dives)) + 0.5 | z <- allZones]
+     in if null dives then Nothing
+        else Just (fst (maximumBy (comparing snd) (zip allShots (S.shotValues freq))))
+  BestReplyLeagueDives40 ->
+    let dives = [d | Just d <- map (dive . observed) (take 40 (oppAllFaced st))]
         freq = S.normalise [fromIntegral (length (filter (== z) dives)) + 0.5 | z <- allZones]
      in if null dives then Nothing
         else Just (fst (maximumBy (comparing snd) (zip allShots (S.shotValues freq))))
@@ -201,4 +206,124 @@ realSims57 =
         [(pl RU, 0.33), (pl RD, 0.29), (pl LU, 0.20), (pl LD, 0.09), (pw CD, 0.06)]
   , sim "s57_esa" [] uniformKeeper [] uniformShooter
   , sim "s57_tokyo" [] uniformKeeper [] uniformShooter
+  ]
+
+-- Teams as they played in run 60 (Real_Necmispor_all_runs_run60.json), made by analysis/gensims60.py:
+-- each team's real mixes against us, plus best answers to our last 40 league choices at the rate
+-- they did so above chance (Equilibrium new; Bozova_SK always dives CU and shoots CM)
+realSims60 :: [Bot]
+realSims60 =
+  [ sim "s60_03af" [] [(CM, 0.360), (RM, 0.200), (LM, 0.180), (RD, 0.140), (LD, 0.110), (RU, 0.010)]
+        []
+        [(pw CD, 0.260), (pl RD, 0.240), (pl LD, 0.200), (pl RU, 0.160), (pl LU, 0.130), (pl RM, 0.010)]
+  , sim "s60_banana" [] [(CM, 0.350), (RM, 0.230), (LM, 0.210), (RD, 0.110), (LD, 0.100)]
+        [(0.08, BestReplyLeagueDives40)]
+        [(pw CD, 0.240), (pl LD, 0.200), (pl LU, 0.200), (pl RU, 0.180), (pl RD, 0.180)]
+  , sim "s60_bozovask" [] [(CU, 1.000)]
+        []
+        [(pl CM, 0.990), (pw RU, 0.010)]
+  , sim "s60_canolar" [(0.09, BestReplyLeague40)] [(CM, 0.340), (RM, 0.220), (RD, 0.170), (LD, 0.140), (LM, 0.130)]
+        [(0.03, BestReplyLeagueDives40)]
+        [(pl LU, 0.230), (pw CD, 0.200), (pl LD, 0.190), (pl RD, 0.150), (pl RU, 0.130), (pw CM, 0.040), (pl RM, 0.040), (pl LM, 0.020)]
+  , sim "s60_catspor" [(0.03, BestReplyLeague40)] [(CM, 0.360), (RD, 0.180), (LM, 0.150), (RM, 0.140), (LD, 0.140), (LU, 0.020), (RU, 0.010)]
+        []
+        [(pl RD, 0.180), (pl LD, 0.180), (pw CD, 0.150), (pl RU, 0.100), (pl LU, 0.100), (pl LM, 0.080), (pl RM, 0.080), (pw CM, 0.060), (pl CD, 0.030), (pw RM, 0.020), (pw LM, 0.010), (pl CM, 0.010)]
+  , sim "s60_divafc" [(0.04, BestReplyLeague40)] [(CM, 0.320), (RM, 0.290), (LM, 0.180), (LD, 0.120), (RD, 0.090)]
+        [(0.09, BestReplyLeagueDives40)]
+        [(pl RD, 0.240), (pl LD, 0.230), (pw CD, 0.200), (pl LU, 0.180), (pl RU, 0.150)]
+  , sim "s60_egfc" [(0.01, BestReplyLeague40)] [(CM, 0.303), (LM, 0.212), (RM, 0.212), (RD, 0.131), (LD, 0.131), (RU, 0.010)]
+        [(0.07, BestReplyLeagueDives40)]
+        [(pw CD, 0.220), (pl LU, 0.200), (pl LD, 0.190), (pl RD, 0.180), (pl RU, 0.150), (pl LM, 0.030), (pw LM, 0.010), (pw LD, 0.010), (pl RM, 0.010)]
+  , sim "s60_esa" [(0.06, BestReplyLeague40)] [(CM, 0.330), (LM, 0.210), (RM, 0.210), (RD, 0.140), (LD, 0.110)]
+        [(0.02, BestReplyLeagueDives40)]
+        [(pw CD, 0.280), (pl RD, 0.200), (pl LD, 0.140), (pl LU, 0.140), (pl RU, 0.140), (pl RM, 0.050), (pl LM, 0.030), (pw CM, 0.020)]
+  , sim "s60_equilibrium" [(0.11, BestReplyLeague40)] [(CM, 0.350), (RD, 0.180), (RM, 0.160), (LM, 0.150), (LD, 0.150), (LU, 0.010)]
+        [(0.11, BestReplyLeagueDives40)]
+        [(pl RD, 0.220), (pw CD, 0.210), (pl RU, 0.180), (pl LU, 0.180), (pl LD, 0.150), (pw CM, 0.030), (pl RM, 0.010), (pl CM, 0.010), (pl LM, 0.010)]
+  , sim "s60_galatasaray" [(0.09, BestReplyLeague40)] [(CM, 0.460), (RD, 0.170), (LM, 0.140), (RM, 0.120), (LD, 0.110)]
+        []
+        [(pw CD, 0.210), (pl LU, 0.180), (pl RD, 0.180), (pl LD, 0.140), (pl RU, 0.110), (pl RM, 0.060), (pw CM, 0.040), (pl LM, 0.040), (pw RD, 0.020), (pw LM, 0.010), (pw LD, 0.010)]
+  , sim "s60_lightningprais" [(0.01, BestReplyLeague40)] [(CM, 0.320), (LM, 0.320), (RM, 0.250), (RD, 0.060), (LD, 0.050)]
+        [(0.01, BestReplyLeagueDives40)]
+        [(pw CD, 0.250), (pl RD, 0.220), (pl RU, 0.200), (pl LU, 0.170), (pl LD, 0.160)]
+  , sim "s60_muhallebicocuk" [] [(CM, 0.370), (LM, 0.190), (LD, 0.170), (RD, 0.140), (RM, 0.130)]
+        []
+        [(pl LU, 0.240), (pl RD, 0.210), (pl LD, 0.190), (pw CD, 0.170), (pl RU, 0.170), (pl RM, 0.020)]
+  , sim "s60_panteam" [(0.05, BestReplyLeague40)] [(CM, 0.430), (RM, 0.230), (LM, 0.160), (LD, 0.090), (RD, 0.090)]
+        [(0.03, BestReplyLeagueDives40)]
+        [(pw CD, 0.230), (pl RU, 0.220), (pl LD, 0.190), (pl LU, 0.180), (pl RD, 0.150), (pl LM, 0.020), (pl RM, 0.010)]
+  , sim "s60_panenka" [(0.01, BestReplyLeague40)] [(CM, 0.380), (RD, 0.190), (LM, 0.190), (LD, 0.140), (RM, 0.100)]
+        []
+        [(pw CD, 0.250), (pl LD, 0.220), (pl RD, 0.190), (pl LU, 0.120), (pl RU, 0.100), (pl RM, 0.060), (pl LM, 0.060)]
+  , sim "s60_sweetbounza" [(0.02, BestReplyLeague40)] [(CM, 0.370), (LD, 0.170), (RM, 0.160), (RD, 0.150), (LM, 0.150)]
+        []
+        [(pl RD, 0.220), (pw CD, 0.220), (pl LU, 0.200), (pl RU, 0.180), (pl LD, 0.170), (pw CU, 0.010)]
+  , sim "s60_thefinalists" [(0.02, BestReplyLeague40)] [(CM, 0.411), (RD, 0.158), (LD, 0.147), (LM, 0.147), (RM, 0.137)]
+        [(0.08, BestReplyLeagueDives40)]
+        [(pw CD, 0.232), (pl LD, 0.232), (pl RD, 0.189), (pl RM, 0.105), (pl LU, 0.084), (pl LM, 0.063), (pl RU, 0.053), (pw CM, 0.021), (pw LD, 0.011), (pw RD, 0.011)]
+  , sim "s60_pureluck" [(0.02, BestReplyLeague40)] [(CM, 0.350), (RM, 0.190), (LM, 0.190), (RD, 0.130), (LD, 0.110), (LU, 0.030)]
+        []
+        [(pl LD, 0.260), (pw CD, 0.230), (pl RD, 0.180), (pl LU, 0.160), (pl RU, 0.150), (pl RM, 0.020)]
+  , sim "s60_tokyodrift" [(0.02, BestReplyLeague40)] [(CM, 0.330), (LD, 0.190), (RM, 0.180), (LM, 0.160), (RD, 0.140)]
+        []
+        [(pl LD, 0.210), (pl RD, 0.210), (pw CD, 0.200), (pl LU, 0.190), (pl RU, 0.150), (pl LM, 0.040)]
+  ]
+
+-- The same with three times the best-answer rates: a league that reads our overall mix harder
+realSims60x3 :: [Bot]
+realSims60x3 =
+  [ sim "x60_03af" [] [(CM, 0.360), (RM, 0.200), (LM, 0.180), (RD, 0.140), (LD, 0.110), (RU, 0.010)]
+        []
+        [(pw CD, 0.260), (pl RD, 0.240), (pl LD, 0.200), (pl RU, 0.160), (pl LU, 0.130), (pl RM, 0.010)]
+  , sim "x60_banana" [] [(CM, 0.350), (RM, 0.230), (LM, 0.210), (RD, 0.110), (LD, 0.100)]
+        [(0.23, BestReplyLeagueDives40)]
+        [(pw CD, 0.240), (pl LD, 0.200), (pl LU, 0.200), (pl RU, 0.180), (pl RD, 0.180)]
+  , sim "x60_bozovask" [] [(CU, 1.000)]
+        []
+        [(pl CM, 0.990), (pw RU, 0.010)]
+  , sim "x60_canolar" [(0.27, BestReplyLeague40)] [(CM, 0.340), (RM, 0.220), (RD, 0.170), (LD, 0.140), (LM, 0.130)]
+        [(0.10, BestReplyLeagueDives40)]
+        [(pl LU, 0.230), (pw CD, 0.200), (pl LD, 0.190), (pl RD, 0.150), (pl RU, 0.130), (pw CM, 0.040), (pl RM, 0.040), (pl LM, 0.020)]
+  , sim "x60_catspor" [(0.09, BestReplyLeague40)] [(CM, 0.360), (RD, 0.180), (LM, 0.150), (RM, 0.140), (LD, 0.140), (LU, 0.020), (RU, 0.010)]
+        []
+        [(pl RD, 0.180), (pl LD, 0.180), (pw CD, 0.150), (pl RU, 0.100), (pl LU, 0.100), (pl LM, 0.080), (pl RM, 0.080), (pw CM, 0.060), (pl CD, 0.030), (pw RM, 0.020), (pw LM, 0.010), (pl CM, 0.010)]
+  , sim "x60_divafc" [(0.13, BestReplyLeague40)] [(CM, 0.320), (RM, 0.290), (LM, 0.180), (LD, 0.120), (RD, 0.090)]
+        [(0.28, BestReplyLeagueDives40)]
+        [(pl RD, 0.240), (pl LD, 0.230), (pw CD, 0.200), (pl LU, 0.180), (pl RU, 0.150)]
+  , sim "x60_egfc" [(0.02, BestReplyLeague40)] [(CM, 0.303), (LM, 0.212), (RM, 0.212), (RD, 0.131), (LD, 0.131), (RU, 0.010)]
+        [(0.20, BestReplyLeagueDives40)]
+        [(pw CD, 0.220), (pl LU, 0.200), (pl LD, 0.190), (pl RD, 0.180), (pl RU, 0.150), (pl LM, 0.030), (pw LM, 0.010), (pw LD, 0.010), (pl RM, 0.010)]
+  , sim "x60_esa" [(0.18, BestReplyLeague40)] [(CM, 0.330), (LM, 0.210), (RM, 0.210), (RD, 0.140), (LD, 0.110)]
+        [(0.06, BestReplyLeagueDives40)]
+        [(pw CD, 0.280), (pl RD, 0.200), (pl LD, 0.140), (pl LU, 0.140), (pl RU, 0.140), (pl RM, 0.050), (pl LM, 0.030), (pw CM, 0.020)]
+  , sim "x60_equilibrium" [(0.32, BestReplyLeague40)] [(CM, 0.350), (RD, 0.180), (RM, 0.160), (LM, 0.150), (LD, 0.150), (LU, 0.010)]
+        [(0.32, BestReplyLeagueDives40)]
+        [(pl RD, 0.220), (pw CD, 0.210), (pl RU, 0.180), (pl LU, 0.180), (pl LD, 0.150), (pw CM, 0.030), (pl RM, 0.010), (pl CM, 0.010), (pl LM, 0.010)]
+  , sim "x60_galatasaray" [(0.28, BestReplyLeague40)] [(CM, 0.460), (RD, 0.170), (LM, 0.140), (RM, 0.120), (LD, 0.110)]
+        []
+        [(pw CD, 0.210), (pl LU, 0.180), (pl RD, 0.180), (pl LD, 0.140), (pl RU, 0.110), (pl RM, 0.060), (pw CM, 0.040), (pl LM, 0.040), (pw RD, 0.020), (pw LM, 0.010), (pw LD, 0.010)]
+  , sim "x60_lightningprais" [(0.02, BestReplyLeague40)] [(CM, 0.320), (LM, 0.320), (RM, 0.250), (RD, 0.060), (LD, 0.050)]
+        [(0.04, BestReplyLeagueDives40)]
+        [(pw CD, 0.250), (pl RD, 0.220), (pl RU, 0.200), (pl LU, 0.170), (pl LD, 0.160)]
+  , sim "x60_muhallebicocuk" [] [(CM, 0.370), (LM, 0.190), (LD, 0.170), (RD, 0.140), (RM, 0.130)]
+        []
+        [(pl LU, 0.240), (pl RD, 0.210), (pl LD, 0.190), (pw CD, 0.170), (pl RU, 0.170), (pl RM, 0.020)]
+  , sim "x60_panteam" [(0.14, BestReplyLeague40)] [(CM, 0.430), (RM, 0.230), (LM, 0.160), (LD, 0.090), (RD, 0.090)]
+        [(0.09, BestReplyLeagueDives40)]
+        [(pw CD, 0.230), (pl RU, 0.220), (pl LD, 0.190), (pl LU, 0.180), (pl RD, 0.150), (pl LM, 0.020), (pl RM, 0.010)]
+  , sim "x60_panenka" [(0.04, BestReplyLeague40)] [(CM, 0.380), (RD, 0.190), (LM, 0.190), (LD, 0.140), (RM, 0.100)]
+        []
+        [(pw CD, 0.250), (pl LD, 0.220), (pl RD, 0.190), (pl LU, 0.120), (pl RU, 0.100), (pl RM, 0.060), (pl LM, 0.060)]
+  , sim "x60_sweetbounza" [(0.05, BestReplyLeague40)] [(CM, 0.370), (LD, 0.170), (RM, 0.160), (RD, 0.150), (LM, 0.150)]
+        []
+        [(pl RD, 0.220), (pw CD, 0.220), (pl LU, 0.200), (pl RU, 0.180), (pl LD, 0.170), (pw CU, 0.010)]
+  , sim "x60_thefinalists" [(0.07, BestReplyLeague40)] [(CM, 0.411), (RD, 0.158), (LD, 0.147), (LM, 0.147), (RM, 0.137)]
+        [(0.23, BestReplyLeagueDives40)]
+        [(pw CD, 0.232), (pl LD, 0.232), (pl RD, 0.189), (pl RM, 0.105), (pl LU, 0.084), (pl LM, 0.063), (pl RU, 0.053), (pw CM, 0.021), (pw LD, 0.011), (pw RD, 0.011)]
+  , sim "x60_pureluck" [(0.06, BestReplyLeague40)] [(CM, 0.350), (RM, 0.190), (LM, 0.190), (RD, 0.130), (LD, 0.110), (LU, 0.030)]
+        []
+        [(pl LD, 0.260), (pw CD, 0.230), (pl RD, 0.180), (pl LU, 0.160), (pl RU, 0.150), (pl RM, 0.020)]
+  , sim "x60_tokyodrift" [(0.06, BestReplyLeague40)] [(CM, 0.330), (LD, 0.190), (RM, 0.180), (LM, 0.160), (RD, 0.140)]
+        []
+        [(pl LD, 0.210), (pl RD, 0.210), (pw CD, 0.200), (pl LU, 0.190), (pl RU, 0.150), (pl LM, 0.040)]
   ]

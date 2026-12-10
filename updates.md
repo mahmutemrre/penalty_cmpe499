@@ -79,6 +79,14 @@ The strategy forecasts each opponent with a weighted mix of simple predictors. A
 - Without it, uninformative data leaves the forecast at Nash, so the fallback is the safe Nash mix.
 - [REPLAY]: no measurable effect (run 56: −0.002 shooting, +0.001 conceded; run 57: +0.001, −0.002). It is a safety change, not a gain in the replay.
 
+## Change 4: balance correction and final settings (2026-12-10, after run 60) — takes effect from run 61 at the earliest (the final run)
+
+- In run 60 almost every team played close to Nash and leaned towards punishing our overall habits; our league-wide mix was off-Nash (too much CD Power, too few upper-corner shots), and we fell to second last.
+- New function `balance` in `Strategy.hs` (parameters `pBalance = 3`, `pBalanceSize = 40`): after each decision, options we used more than the Nash mix over our last 40 league choices get less weight, and underused ones more.
+- [REPLAY, run 60]: 1.399 → 1.458 expected points per match. Not simulated, not played yet. Details: `findings.md` section 11.
+- Same date, final settings for run 61: softmax temperature 0.003 → 0.02 and check bias 1.5 → −1 (spread choices more, lean towards Nash unless exploiting is proven). Run-60 replay: 1.458 → 1.495 expected points per match. `findings.md` 11.5.
+- Frozen copies: `lab/versions/H2H_v3_balance.hs` (balance only), `lab/versions/Final_run61.hs` (final, = `Strategy.hs`).
+
 ## What did not change
 
 - **All parameters:** smoothing 0.06, decay 0.90, window 120, softmax temperatures 0.003, Nash share 0.5, and the check settings (60 steps, decay 0.95, our kicks weighted 3x, rate 4, bias 1.5).

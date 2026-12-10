@@ -419,3 +419,55 @@ Points per match in each leg (16–17 matches per leg, so about ±0.3 by chance)
 2. **Whether the top teams stay near-Nash** (rerun `rules.py`-style hit rates as in 10.3). If one goes back to a readable rule, the strategy should pick it up by itself.
 3. **Catspor** has been our worst head-to-head in runs 58 and 59 (0.90 points per match in both). Partly luck: real goals 0.73 vs 0.764 expected in run 58.
 4. **Compare the replay of each new run with its real numbers**; they should agree within about 0.003 per kick (10.2). A larger gap would mean the server's State differs from what the replay rebuilds.
+
+---
+
+## 11. Run 60: we fell to second last (only Bozova_SK below us)
+
+Source: `Real_Necmispor_all_runs_run60.json` (holds runs 56–60, no standings). Played with H2H_v2 (best likelihood match). Replay file `lab/real_run60.txt`. Per the user, older runs matter little now: the other teams changed. Everything here is from run 60 only.
+
+### 11.1 Results [REAL]
+- 121-100-121, **1.35 points per match** (run 59: 1.58). Expected from our real choices: 1.41 (binomial model), so luck cost about 0.06.
+- Bozova_SK is broken (keeper always CU, shooter always CM placed): everyone beats it, we went 19-0.
+- **11 invalid kicks**: all 10 kicks of leg 20 round 4 against The_Finalists (both teams failed there, so most likely a server problem), plus one of our shots in leg 19 round 19 against EG_FC. `tolines.py` now skips invalid kicks.
+- Worst: Sweet_Bounza 4-4-11, Lightning_Praise 3-8-8, Catspor 4-7-8, 03af 5-4-10.
+
+### 11.2 What the other teams do [REAL] (confidence: high)
+- **Almost every team now plays close to the Nash mixes**: keeper CM 30–37%, LM/RM 16–32%; shots spread over CD Power and the four corners at ~15–25% each (`analysis/rules.py`). The old readable rules (side copy, copy last shot, our most common zone) are gone (hit rates at chance).
+- Several teams lean a little towards **best-answering our last 40 league choices** (`analysis/leaguereply.py`): keepers Equilibrium, Canolar, Galatasaray, ESA, PanTeam; shooters Equilibrium, Diva_FC, Banana, EG_FC, The_Finalists (hit rate 5–9 points above chance).
+- **They gain from pairing their choices with ours** (`analysis/readus.py`): on average about −0.01 goals per kick for us compared with independent play; Canolar −0.09, 03af −0.05, Banana −0.04.
+
+### 11.3 Why we lost ground [REAL + REPLAY] (confidence: medium-high)
+- **Our league-wide mix was off-Nash** (`analysis/ourmix.py`): shots CD Power 28% (Nash 23%), upper corners 23% (Nash 38%); dives CM 41%, LM/RM 35%. Every team sees all our kicks, so a near-Nash team that leans towards our overall habits gains.
+- The cause is the near-greedy best reply: some options (upper corners) are rarely the single best answer, so we underuse them across the league.
+- Against near-Nash opponents our exploitation gains nothing: replay of run 60 gives the current file 1.399 expected points per match, the plain Nash mix 1.411 (`analysis/exppoints.py`).
+
+### 11.4 The fix: balance correction [REPLAY] (confidence: medium)
+- New in `Strategy.hs`: `balance`. After the usual decision, each option is weighted by `((nash + 0.02) / (recent + 0.02)) ^ pBalance`, where `recent` is our own mix over our last `pBalanceSize` league choices. Options we overused lose weight, underused ones gain, so our league-wide mix stays near Nash.
+- Run-60 replay, expected points per match (all teams / without Bozova): current 1.399 / 1.305, Nash 1.411 / 1.354, balance 1: 1.417 / 1.324, 2: 1.438 / 1.346, **3: 1.458 / 1.369 (chosen)**, 4: 1.471 / 1.387, 4 over 20 choices: 1.464 / 1.406.
+- The replay cannot show the main benefit (opponents who read our overall mix finding less), so the real gain may be larger. It also cannot show the risk: a very strong correction could itself become a pattern. Strength 3 was chosen a step below the best replay value for that reason.
+- Simulated leagues against run-60 imitations (`realSims60`, `realSims60x3` in `lab/RealSims.hs`, arena default and `--real60x3`) were set up but **not run** (about 30 minutes; skipped for time).
+- `Strategy.hs` = `lab/versions/H2H_v3_balance.hs`. 30,989 bytes, Safe Haskell without warnings, about 25 ms per decision.
+
+### 11.5 Final settings for run 61 [REPLAY + SIMULATED]
+Run-60 replay, expected points per match (all teams / without Bozova), each on top of balance 3:
+- check bias −1: 1.471 / 1.383; −2: 1.475 / 1.388
+- softmax temperature 0.01: 1.479 / 1.392; 0.02: 1.488 / 1.401; 0.03: 1.488 / 1.402
+- **temperature 0.02 + check bias −1: 1.495 / 1.409 (chosen)**; 0.01 + bias −2: 1.491 / 1.405
+- Reading: in a near-Nash league that reads us, spreading choices more (warmer softmax) and leaning towards Nash unless exploiting is proven both help.
+
+Simulated league against `realSims60x3` (run-60 imitations, best-answer rates ×3), 15 leagues, 20 legs [SIMULATED]:
+
+| Version | Points per match | Average rank (of 19) |
+|---|---|---|
+| Run-60 file (no balance) | 1.490 | 5.3 |
+| Balance 3 | 1.515 | 2.9 |
+| Final (balance 3, temperature 0.02, bias −1) | 1.500 | 3.5 |
+| Best imitation (Equilibrium) | 1.456 | 6.3 |
+
+The difference between balance 3 and the final version is within the simulation's noise (about ±0.025); the replay on real kicks favours the final version, so it was kept. `Strategy.hs` = `lab/versions/Final_run61.hs`.
+
+### 11.6 What to check in run 61
+1. Our league-wide mix (`analysis/ourmix.py`): the best fixed answer against us should be close to 0.787 in both roles.
+2. `analysis/readus.py`: the average pairing loss should move from −0.01 towards 0.
+3. Points against the near-Nash teams, and whether any team switches back to a readable rule.

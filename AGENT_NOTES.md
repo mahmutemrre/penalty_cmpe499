@@ -5,7 +5,9 @@ Last updated: 2026-12-10.
 
 ---
 
-## 0. Real league data (runs 56–59)
+## 0. Real league data (runs 56–60)
+
+**Run 60** (H2H_v2): 1.35 points per match, second last. The league moved to near-Nash play that punishes off-Nash overall habits. Fix for the final run 61: `balance` (`pBalance = 3`), softmax temperature 0.02, check bias −1 (`lab/versions/Final_run61.hs`), not played yet. See `findings.md` section 11 and `updates.md` change 4. The user said older runs matter little now; focus on the latest run.
 
 **Runs 58 and 59 played the updated strategy** (user, 2026-12-10): 3rd and **1st**, 1.58 points per match each (initial strategy: 1.30, 1.38). The top teams switched to near-Nash play, so little room is left; see `findings.md` section 10. Exact file (H2H_v1 or H2H_v2) not yet confirmed.
 

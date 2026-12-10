@@ -12,7 +12,7 @@ import Penalty.Random
 import Penalty.Types hiding (Row)
 import System.Environment (getArgs)
 import Text.Printf (printf)
-import RealSims (realSims, realSims57)
+import RealSims (realSims, realSims57, realSims60, realSims60x3)
 import Variants (variants)
 
 data K = K
@@ -158,7 +158,11 @@ main = do
       noPool = "--no-pool" `elem` args
       onlyPool = words (strOpt "--pool" "")
       vs = [b | b <- variants, null onlyVariants || botName b `elem` onlyVariants]
-      basePool = if "--real" `elem` args then realSims else realSims57
+      basePool
+        | "--real" `elem` args = realSims
+        | "--real57" `elem` args = realSims57
+        | "--real60x3" `elem` args = realSims60x3
+        | otherwise = realSims60
       pool = [b | b <- basePool, null onlyPool || botName b `elem` onlyPool]
       bots = vs ++ (if noPool then [] else pool)
       focus = strOpt "--focus" (botName (head vs))

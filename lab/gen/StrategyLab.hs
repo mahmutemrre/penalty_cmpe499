@@ -28,6 +28,8 @@ data Params = Params
   , pCheckVsUs   :: Double  -- Extra weight for decisions made against us
   , pCheckRate   :: Double  -- How fast the check reacts
   , pCheckBias   :: Double  -- Default lean towards exploiting
+  , pBalance     :: Double  -- How hard we steer our league-wide mix back to Nash
+  , pBalanceSize :: Int     -- Our own recent league choices the balance looks at
   }
 
 defaultParams :: Params
@@ -35,15 +37,17 @@ defaultParams = Params
   { pSmoothing = 0.06
   , pDecay = 0.90
   , pWindow = 120
-  , pTempShoot = 0.003
-  , pTempKeep = 0.003
+  , pTempShoot = 0.02
+  , pTempKeep = 0.02
   , pNashFloor = 0.0
   , pNashHalf = 0.5
   , pCheckSteps = 60
   , pCheckDecay = 0.95
   , pCheckVsUs = 3
   , pCheckRate = 4
-  , pCheckBias = 1.5
+  , pCheckBias = -1
+  , pBalance = 3
+  , pBalanceSize = 40
   }
 
 
@@ -626,6 +630,16 @@ logistic x
   | isNaN x   = 0
   | otherwise = 1 / (1 + exp (negate (max (-50) (min 50 x))))
 
+-- Every team sees all our kicks, so a league-wide mix that drifts from Nash can be punished.
+-- Options we used more than Nash recently get less weight, ones we used less get more
+balance :: Params -> Dist -> [Dist] -> Dist -> Dist
+balance params nashDist recentChoices policy
+  | pBalance params <= 0 || length recentChoices < 10 = policy
+  | otherwise = normalise (zipWith3 tilt nashDist recentMix policy)
+  where
+    recentMix = map (/ fromIntegral (length recentChoices)) (foldr1 (zipWith (+)) recentChoices)
+    tilt target used prob = prob * ((target + 0.02) / (used + 0.02)) ** pBalance params
+
 shootWith :: Params -> State -> Gen -> Shot
 shootWith params state = sampleFrom allShots (shootPolicy params state)
 
@@ -640,6 +654,7 @@ headToHead state pairing entries =
 
 shootPolicy :: Params -> State -> Dist
 shootPolicy params state =
+  balance params nashShooter (shotsIn (take (pBalanceSize params) (myAllShots state))) $
   decide params (pTempShoot params) nashShooter shotValues kcVsUs
          (forecastWith params zoneCount keeperExperts keeperHistory currentCtx)
   where
@@ -656,6 +671,7 @@ shootPolicy params state =
 
 keepPolicy :: Params -> State -> Dist
 keepPolicy params state =
+  balance params nashKeeper (map zoneHot (divesIn (take (pBalanceSize params) (myAllFaced state)))) $
   decide params (pTempKeep params) nashKeeper (map negate . keeperLosses) scVsUs
          (forecastWith params shotCount shooterExperts shooterHistory currentCtx)
   where

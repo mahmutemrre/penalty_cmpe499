@@ -23,6 +23,12 @@ nashFixOnly = S.defaultParams { S.pCheckRate = 0, S.pCheckBias = 50 }
 variants :: [Bot]
 variants =
   [ ours "new" S.defaultParams
+  , ours "nobal" S.defaultParams { S.pBalance = 0 }
+  , ours "n_bm1" S.defaultParams { S.pCheckBias = -1 }
+  , ours "final" S.defaultParams { S.pTempShoot = 0.02, S.pTempKeep = 0.02, S.pCheckBias = -1 }
+  , ours "bal1" S.defaultParams { S.pBalance = 1 }
+  , ours "bal2" S.defaultParams { S.pBalance = 2 }
+  , ours "bal05" S.defaultParams { S.pBalance = 0.5 }
   , Bot "v5" (V5.shootWith V5.defaultParams) (V5.keepWith V5.defaultParams)
   , Bot "nashref" (\_ g -> S.sampleFrom allShots S.nashShooter g) (\_ g -> S.sampleFrom allZones S.nashKeeper g)
   , v4 "v4" id

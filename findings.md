@@ -1,10 +1,25 @@
-# Findings from real league data: runs 56 and 57
+# Findings from real league data: runs 56 to 60
 
 Last updated: 2026-12-10. Sources: the "My data" downloads, covering every kick we took or faced.
 - Run 56: `Real_Necmispor_all_runs_run56.json`
 - Run 57: `Real_Necmispor_run57.json` (run 57 only; also includes our final standing). `Real_Necmispor_all_runs_run57.json` holds both runs.
 
 What the code changes are, and from which run they take effect: `updates.md`.
+
+## Summary of all runs
+
+| Run | Our file | Result [REAL] | What the league did | Section |
+|---|---|---|---|---|
+| 56 | Initial strategy (V5, commit `b3e103c`) | 1.30 points per match | Many simple rule bots that read predictable opponents | 2, 3 |
+| 57 | Initial strategy (unchanged) | 1.38, 12th | Same rules; some teams switched rules | 3.2 |
+| 58 | Updated strategy (H2H_v1 or H2H_v2) | 1.58, 3rd | Top teams moved to near-Nash play | 10 |
+| 59 | Updated strategy | 1.58, **1st** | Near-Nash | 10 |
+| 60 | H2H_v2 | 1.35, second last | Almost all teams near-Nash, punishing our off-Nash overall habits | 11 |
+| 61 (final) | `lab/versions/Final_run61.hs` = current `Strategy.hs`: balance correction, softmax 0.02, check bias −1 | not played yet | | 11.4–11.6 |
+
+- Runs 58–60 come from `Real_Necmispor_all_runs_run58.json`, `..._run59.json` (identical, runs 56–59) and `..._run60.json` (runs 56–60). Convert with `lab/tolines.py FILE OUT RUN_ID`.
+- Teams change between runs, so the latest run matters most (user, after run 60).
+- The sections below were written in run order; the older ones describe the league as it was then.
 
 > **Update, runs 58 and 59** (user, 2026-12-10): played with the updated strategy ("the candidate" below). Run 58: only Sweet_Bounza and Galatasaray finished above us. Run 59: **we finished 1st**. See section 10.
 > Which file exactly (H2H_v1 or H2H_v2) is not confirmed yet; see section 10.1.

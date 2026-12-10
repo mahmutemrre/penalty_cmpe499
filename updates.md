@@ -1,8 +1,17 @@
-# Strategy updates after runs 56 and 57
+# Strategy updates after runs 56 to 60
 
 Last updated: 2026-12-10. The evidence behind each change is in `findings.md`.
 
-> **Status (2026-12-10): these changes played in runs 58 and 59** (user). Run 58: 3rd; run 59: **1st**; 1.58 points per match in both, up from 1.30 and 1.38. Details: `findings.md` section 10.
+> **Current status (2026-12-10): the final file for run 61 (the last run) is the current `Strategy.hs` = `lab/versions/Final_run61.hs`.** It has changes 1–4 below. Change 4 was made after run 60 and has not played yet.
+>
+> | Run | File | Changes in it | Result |
+> |---|---|---|---|
+> | 56, 57 | Initial strategy (V5) | none | 1.30, 1.38 points per match |
+> | 58, 59 | Updated strategy (H2H_v1 or H2H_v2) | 1, 2 (and 3 if H2H_v2) | 1.58 and 1.58; 3rd and **1st** |
+> | 60 | H2H_v2 | 1, 2, 3 | 1.35, second last (league became near-Nash) |
+> | 61 | Final_run61 | 1, 2, 3, 4 | not played yet |
+>
+> Earlier status: **changes 1–3 played in runs 58 and 59** (user). Run 58: 3rd; run 59: **1st**; 1.58 points per match in both, up from 1.30 and 1.38. Details: `findings.md` section 10.
 >
 > Original note: **These changes take effect from run 58 at the earliest.**
 >

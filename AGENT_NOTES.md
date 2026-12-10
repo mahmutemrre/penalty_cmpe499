@@ -5,7 +5,10 @@ Last updated: 2026-12-10.
 
 ---
 
-## 0. Real league data (runs 56 and 57)
+## 0. Real league data (runs 56–59)
+
+**Runs 58 and 59 played the updated strategy** (user, 2026-12-10): 3rd and **1st**, 1.58 points per match each (initial strategy: 1.30, 1.38). The top teams switched to near-Nash play, so little room is left; see `findings.md` section 10. Exact file (H2H_v1 or H2H_v2) not yet confirmed.
+
 
 **Runs 56 and 57 were both played with our initial strategy, unchanged between the two runs** (user, 2026-12-10).
 That file was **V5**: `Strategy.hs` of commit `b3e103c` ("Fix Nash mixes, add exploit check, cleanup and new experiments", committed 2026-12-10 01:27 +0300), frozen copy `lab/versions/V5_b3e103c.hs`. Identified by the user ("the version we changed in the night around 1-2 am") and git: it is the only change to `Strategy.hs` in that window.
@@ -33,6 +36,12 @@ labelling results that way. Code changes and when they take effect: **`updates.m
   which it was not built from; replay expected points about 1.8 on both runs (an upper bound, since opponents can't react).
   Simulated leagues vs imitation bots: 1st in all 30 leagues for both run-56 and run-57 imitations.
 - **Known weakness:** concedes 0.01–0.02 more per kick than Nash against near-Nash shooters (PanTeam, 03af, Banana, Lightning).
+
+### Lessons so far (runs 56–59)
+- Only real data is real. The replay is reliable now (matches real expected values within ~0.003 per kick for the updated strategy), but it cannot foresee opponents changing.
+- Real teams change their rules between runs (PanTeam, Catspor, Canolar after run 56; Sweet_Bounza, Catspor to near-Nash after run 57). Never hard-code a counter to one team.
+- Parameter tuning has been noise on every run tested; structural changes (head-to-head data, new predictors) are what helped.
+- Our league position per leg cannot be computed from the downloads (own matches only).
 
 ## 1. Ground rules from the user
 
@@ -179,6 +188,9 @@ in the same field with the same seeds (`compare.sh`); putting many of our own va
 | `findings.md` | Real-data findings (runs 56 and 57) with confidence levels |
 | `updates.md` | What changed in `Strategy.hs` after runs 56 and 57; takes effect from run 58 at the earliest |
 | `lab/Replay.hs`, `lab/ReplayVariants.hs`, `lab/replay_all.sh` | Replays real kicks through our versions and scores each decision |
-| `lab/real_run56.txt`, `lab/real_run57.txt`, `lab/tolines.py` | Real kicks in replay format, and the JSON converter |
+| `lab/real_run56.txt` … `lab/real_run59.txt`, `lab/tolines.py` | Real kicks in replay format, and the JSON converter (`tolines.py FILE OUT [RUN_ID]`; the run-58/59 downloads hold runs 56–59) |
+| `lab/gen/PolicyV2.hs` … `PolicyV5.hs` | Old versions made by `policy_sync.sh` so the replay can score their policies |
+| `lab/analysis/` | Real-data scripts: `runstats.py` (record, xG, CM share, per opponent), `rules.py TEAM1,TEAM2 FILES` (rule hit rates), `fixed.py` (best fixed reply in hindsight); `payoff.txt` = payoff table dump |
+| Replay options | `--quirk rev,both,match,oppempty` (other server history formats), `--marginal` (average choice mix), `--dump NAME`, `--hide-aim`; parameter variants in `ReplayVariants.hs` |
 | `lab/RealSims.hs` | Imitation bots of the real teams: `realSims` (run 56, arena `--real`), `realSims57` (run 57, the arena default) |
 | `lab/policy_sync.sh` | Copies an old strategy so shootWith/keepWith return the policy |

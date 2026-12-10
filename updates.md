@@ -2,7 +2,9 @@
 
 Last updated: 2026-12-10. The evidence behind each change is in `findings.md`.
 
-> **These changes take effect from run 58 at the earliest.**
+> **Status (2026-12-10): these changes played in runs 58 and 59** (user). Run 58: 3rd; run 59: **1st**; 1.58 points per match in both, up from 1.30 and 1.38. Details: `findings.md` section 10.
+>
+> Original note: **These changes take effect from run 58 at the earliest.**
 >
 > - Runs 56 and 57 were both played with our **initial strategy**, unchanged between the two runs.
 > - **None of the changes below played in run 56 or run 57, and none has played in any real run yet.**

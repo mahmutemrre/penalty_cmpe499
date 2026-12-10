@@ -26,6 +26,16 @@ replayVariants =
   , ("v5", \st -> V5.shootWith V5.defaultParams st (mkGen 1), \st -> V5.keepWith V5.defaultParams st (mkGen 1))
   , ours "new" S.defaultParams
   , ("prev", P.shootPolicy P.defaultParams, P.keepPolicy P.defaultParams)
+  , ours "b0" d { S.pCheckBias = 0 }
+  , ours "bm1" d { S.pCheckBias = -1 }
+  , ours "r8" d { S.pCheckRate = 8 }
+  , ours "r8b0" d { S.pCheckRate = 8, S.pCheckBias = 0 }
+  , ours "s30" d { S.pCheckSteps = 30 }
+  , ours "dec90" d { S.pCheckDecay = 0.90 }
+  , ours "floor2" d { S.pNashFloor = 0.2 }
+  , ours "t01" d { S.pTempShoot = 0.01, S.pTempKeep = 0.01 }
+  , ours "dec95" d { S.pDecay = 0.95 }
   ]
   where
     ours name params = (name, S.shootPolicy params, S.keepPolicy params)
+    d = S.defaultParams

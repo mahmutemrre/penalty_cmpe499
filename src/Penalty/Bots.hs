@@ -1,6 +1,5 @@
 {-# LANGUAGE Safe #-}
--- | Three intentionally simple benchmark bots.
--- These are reference opponents, not examples of advanced strategy.
+-- | Three simple benchmark bots for reference
 module Penalty.Bots
   ( houseBots
   , randomBot
@@ -15,7 +14,7 @@ import Penalty.Types
 houseBots :: [Bot]
 houseBots = [randomBot, cornerBot, echoBot]
 
--- | Uniformly choose a shooting zone, shot type, and goalkeeper zone.
+-- | Uniformly choose a shooting zone, shot type, and goalkeeper zone
 randomBot :: Bot
 randomBot = Bot "house_random" shootRandom keepRandom
   where
@@ -25,8 +24,7 @@ randomBot = Bot "house_random" shootRandom keepRandom
        in Shot zone shotType
     keepRandom _ g = fst (pick allZones g)
 
--- | Choose one of four corners with a placed shot;
--- guard one of the two low corners. Easy to anticipate.
+-- | Choose one of four corners with a placed shot and guard one of the two low corners
 cornerBot :: Bot
 cornerBot = Bot "house_corners" shootCorner keepCorner
   where
@@ -36,7 +34,7 @@ cornerBot = Bot "house_corners" shootCorner keepCorner
 -- | Copy the most recent observed opponent shot.
 -- On its own shot, copy both zone and type where known;
 -- as goalkeeper, dive to the previous opponent aim zone.
--- Histories are newest-first. With no history, use the centre.
+-- Histories are newest-first. If there is no history, use the centre
 echoBot :: Bot
 echoBot = Bot "house_echo" shootEcho keepEcho
   where

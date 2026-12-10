@@ -6,12 +6,15 @@ Last updated: 2026-12-10. Sources: the "My data" downloads, covering every kick 
 
 What the code changes are, and from which run they take effect: `updates.md`.
 
+> **Update, runs 58 and 59** (user, 2026-12-10): played with the updated strategy ("the candidate" below). Run 58: only Sweet_Bounza and Galatasaray finished above us. Run 59: **we finished 1st**. See section 10.
+> Which file exactly (H2H_v1 or H2H_v2) is not confirmed yet; see section 10.1.
+
 > **Both real runs, 56 and 57, were played with our initial strategy. Nothing changed between the two runs** (user, 2026-12-10).
 > So we have two real samples of one strategy, and **no real data at all for any other version**.
 >
 > Names used below:
 > - **Initial strategy**: the file that played runs 56 and 57. It was **V5**: `Strategy.hs` of commit `b3e103c` ("Fix Nash mixes, add exploit check, cleanup and new experiments", committed 2026-12-10 01:27 +0300), frozen copy `lab/versions/V5_b3e103c.hs`. Identified by the user ("the version we changed in the night around 1-2 am") and git: it is the only change to `Strategy.hs` in that window.
-> - **Candidate**: the current `Strategy.hs` (= `lab/versions/H2H_v2.hs`; H2H_v1 is the same without the change 3 of `updates.md`). It was designed from the run-56 data and checked on the run-57 data, but **has never played in a real run**.
+> - **Candidate**: the current `Strategy.hs` (= `lab/versions/H2H_v2.hs`; H2H_v1 is the same without the change 3 of `updates.md`). It was designed from the run-56 data and checked on the run-57 data, and **first played in runs 58 and 59** (section 10).
 
 Confidence levels:
 - **High**: large effect, visible in several independent ways, hard to explain by chance.
@@ -312,16 +315,107 @@ FILE=real_run57.txt ./replay_all.sh "nash v4 v5 new"      # replay run 57
 ./replay --file real_run57.txt --team PanTeam --variants new --dump new   # every decision against one team
 ./compare.sh "new v5 nashref" "" 15 2 --legs 20 --real    # simulated league, run-56 teams
 ./compare.sh "new v5 nashref" "" 15 2 --legs 20           # simulated league, run-57 teams
+# Runs 58 and 59 (files with several runs need the run id)
+python3 -I tolines.py ../Real_Necmispor_all_runs_run59.json real_run58.txt 58
+python3 -I tolines.py ../Real_Necmispor_all_runs_run59.json real_run59.txt 59
+FILE=real_run58.txt TOP="Sweet_Bounza Galatasaray Catspor" ./replay_all.sh "nash v5 prev new"
+FILE=real_run58.txt ./replay_all.sh "nash new b0 bm1 r8 r8b0 s30 dec90 floor2 t01 dec95"   # parameter variants (ReplayVariants.hs)
+# Which version explains our real choices (log-likelihood is printed at the end of a whole-file run)
+./replay --file real_run58.txt --variants "nash v2 v3 v4 v5 prev new"
+./replay --file real_run57.txt --variants "nash v5 prev" --quirk rev        # other history formats: rev, both, match, oppempty (comma-separated)
+./replay --file real_run57.txt --variants "nash v5 new" --marginal         # average choice mix vs our real mix (slow, ~10 min)
 ```
+
+Replay variants: `nash`, `v2`–`v5` (old files via `policy_sync.sh`), `prev` (= `gen/StrategyPrev.hs`, H2H_v1), `new` (= `gen/StrategyLab.hs`, whatever `sync.sh` last copied, normally `Strategy.hs`), and parameter variants of `new`.
 
 The replay's line format is described at the top of `lab/Replay.hs`.
 
 ---
 
-## 9. What to check with the next data
+## 9. What to check with the next data (written before run 58; see 10.6 for the current list)
 
 1. **Which version played.** Runs 56 and 57 used the initial strategy. If the next run uses the candidate (`lab/versions/H2H_v2.hs`), compare its real result with the replay prediction (about 1.8 points per match). That is the first real test of sections 4 and 5.
 2. **Whether the patterns still hold.** Recompute the hit rates in section 3, for example Sweet_Bounza side copy (88% → 95%) and Bozova copy (71% → 60%).
 3. **Our repeat rate and keeper CM share.** With the candidate both should drop from about 35% and 50%.
 4. **Head-to-heads against near-Nash teams** (PanTeam, 03af, Banana, Lightning_Praise), to watch the weakness in section 7.
 5. **Replay the new file.** If the candidate played, the replay should reproduce its real numbers closely, because it would then be scoring the candidate's own choices.
+
+---
+
+## 10. Runs 58 and 59: the updated strategy in the real league
+
+Source: `Real_Necmispor_all_runs_run58.json` and `..._run59.json`. The two files are identical and hold runs 56–59 (no standings inside). Replay format: `lab/real_run58.txt`, `lab/real_run59.txt` (`tolines.py FILE OUT RUN_ID`).
+
+### 10.1 Results [REAL]
+
+| | Run 56 | Run 57 | **Run 58** | **Run 59** |
+|---|---|---|---|---|
+| Strategy | Initial (V5) | Initial (V5) | Updated | Updated |
+| League position (user) | | 12th | 3rd (behind Sweet_Bounza, Galatasaray) | **1st** |
+| Record | 106-97-117 | 126-91-123 | 149-90-101 | 146-100-94 |
+| Points per match | 1.30 | 1.38 | **1.58** | **1.58** |
+| Goals per kick, scored / conceded | 0.766 / 0.774 | 0.784 / 0.771 | 0.796 / 0.762 | 0.825 / 0.771 |
+| Same, expected from the real choices | 0.771 / 0.783 | 0.787 / 0.785 | 0.799 / 0.767 | 0.809 / 0.777 |
+| Our keeper on CM | 52% | 49% | 43% | 39% |
+
+- Confidence high that the update helped: about +0.2 points per match in both runs, and better expected values in both roles.
+- Run 59 also had some luck in shooting (0.825 real vs 0.809 expected).
+- **Which file played:** the user said "the strategy we decided". The replay's likelihood of our real choices is slightly higher for H2H_v1 than for H2H_v2 (shooting −1.21 vs −1.23 per decision in run 58, −1.00 vs −1.02 in run 59; keeping about 0.006 apart). Not proof; ask the user. The two files differ only in the uniform predictor.
+- Worst head-to-heads: Catspor 5-3-12 and 4-6-10, Sweet_Bounza 5-5-10 (run 59), Diva_FC 7-3-10 (run 59).
+
+### 10.2 The replay now reproduces reality [REPLAY]
+
+The updated strategy uses only data the download holds in full, so the replay now matches what happened:
+
+| Expected goals per kick, run 58 | Real choices | Replay of the updated strategy | Plain Nash mix |
+|---|---|---|---|
+| Shooting | 0.799 | 0.801 | 0.792 |
+| Keeping (lower is better) | 0.767 | 0.770 | 0.778 |
+
+- Log-likelihood of our real choices: −1.0 to −1.2 per decision with the updated strategy, against −1.9 to −3.2 for Nash.
+- **The replay estimate from runs 56/57 (about 1.8 points per match) was too high**, because the opponents changed (10.3). The replay can never see that in advance.
+
+### 10.3 The top teams changed to near-Nash play [REAL] (confidence: high)
+
+| | Run 57 | Run 58 | Run 59 |
+|---|---|---|---|
+| Sweet_Bounza keeper, side copy of our last shot | 95% | 24% | 20% |
+| Catspor keeper, copies our last shot | 66% | 13% | 5% |
+| Sweet_Bounza / Catspor / Galatasaray keeper on CM | 24% / 30% / 39% | 40% / 36% / 48% | 41% / 36% / 47% |
+
+- Their shooters now use close to the Nash shot mix too.
+- Against near-Nash play nobody can gain much. Our edge over a plain Nash mix fell to about 0.01 goals per kick in each role (it was 0.05 in the runs 56/57 replay).
+- Against the top teams (Sweet_Bounza, Galatasaray, Catspor) the updated strategy is **slightly worse than Nash** in both roles (run 58: 0.779 / 0.791 vs Nash 0.787 / 0.783; run 59: 0.774 / 0.792). That is the known near-Nash weakness (section 7).
+
+### 10.4 Is there room to improve? [REPLAY] (confidence: medium)
+
+Tested on all four runs; every change within ±0.002 goals per kick of the current file, none better on all runs:
+- check bias 0 or −1, rate 8, rate 8 with bias 0, 30 steps, decay 0.90
+- a fixed 20% Nash share
+- softmax temperature 0.01 (better keeping on all four runs by 0.001–0.002, worse shooting on three)
+- expert decay 0.95
+
+Upper bound for the near-Nash weakness: playing pure Nash against exactly the three top teams would add only about 0.02 points per match overall. **Conclusion: little room left in the replay. Keep the strategy as is.** The real risk is teams changing again, which only the next real runs can show.
+
+Scripts for 10.1 and 10.3: `lab/analysis/runstats.py` and `lab/analysis/rules.py` (run from `lab/`).
+
+### 10.5 Our points per leg [REAL]
+
+Points per match in each leg (16–17 matches per leg, so about ±0.3 by chance):
+
+| Leg | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20 | Run |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| Run 56 | 1.50 | 1.44 | 1.94 | 1.06 | 1.50 | 1.00 | 1.25 | 1.19 | 1.25 | 1.31 | 1.69 | 1.25 | 1.00 | 1.56 | 1.25 | 0.62 | 1.12 | 1.56 | 1.44 | 1.00 | 1.30 |
+| Run 57 | 1.00 | 1.82 | 1.65 | 1.88 | 1.35 | 1.53 | 1.24 | 1.12 | 1.47 | 1.53 | 1.41 | 1.18 | 0.94 | 1.41 | 2.00 | 1.12 | 1.41 | 1.18 | 1.35 | 1.00 | 1.38 |
+| Run 58 | 1.41 | 1.65 | 2.35 | 1.35 | 1.82 | 1.24 | 1.29 | 1.88 | 1.88 | 1.53 | 1.47 | 1.24 | 1.94 | 1.47 | 1.65 | 1.71 | 1.24 | 1.76 | 1.24 | 1.47 | 1.58 |
+| Run 59 | 1.06 | 1.29 | 1.71 | 1.94 | 1.71 | 2.18 | 2.06 | 1.00 | 1.24 | 1.24 | 1.71 | 1.41 | 1.82 | 1.53 | 1.41 | 1.94 | 1.18 | 1.94 | 1.82 | 1.47 | 1.58 |
+
+- No clear trend within runs 58 and 59: no early or late weakness.
+- **Our league position after each leg cannot be computed:** the downloads hold only our own matches, with no other team's results and no standings (the run-57 file gives only our final rank, 12th). It would need the league table per leg, or other teams' downloads.
+
+### 10.6 What to check with the next data
+
+1. **Which file was uploaded for runs 58 and 59: H2H_v1 or H2H_v2?** Ask the user. The likelihood points slightly to H2H_v1 (10.1).
+2. **Whether the top teams stay near-Nash** (rerun `rules.py`-style hit rates as in 10.3). If one goes back to a readable rule, the strategy should pick it up by itself.
+3. **Catspor** has been our worst head-to-head in runs 58 and 59 (0.90 points per match in both). Partly luck: real goals 0.73 vs 0.764 expected in run 58.
+4. **Compare the replay of each new run with its real numbers**; they should agree within about 0.003 per kick (10.2). A larger gap would mean the server's State differs from what the replay rebuilds.
